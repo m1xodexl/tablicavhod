@@ -188,7 +188,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
               </button>
             </div>
           )}
-          {!shift && (
+          {!isAdmin && !shift && (
             <button
               type="button"
               onClick={() => setStartShiftModalOpen(true)}
