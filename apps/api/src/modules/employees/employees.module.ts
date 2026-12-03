@@ -70,6 +70,7 @@ export function verifyEmployeePassword(password: string, stored: string): boolea
 @Injectable()
 export class EmployeesService {
   readonly revokedSessions$ = new Subject<string>();
+  private readonly blockedLogoutAttempts = new Map<string, { count: number; expiresAt: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -183,13 +184,22 @@ export class EmployeesService {
         select: { id: true },
       });
       if (activeShift) {
-        throw new ConflictException('Выход невозможен, пока не завершена текущая смена');
+        const now = Date.now();
+        for (const [sessionId, attempt] of this.blockedLogoutAttempts) {
+          if (attempt.expiresAt <= now) this.blockedLogoutAttempts.delete(sessionId);
+        }
+        const count = (this.blockedLogoutAttempts.get(auth.sessionId)?.count ?? 0) + 1;
+        if (count < 7) {
+          this.blockedLogoutAttempts.set(auth.sessionId, { count, expiresAt: now + 30 * 60_000 });
+          throw new ConflictException('Выход невозможен, пока не завершена текущая смена');
+        }
       }
     }
     await this.prisma.session.updateMany({
       where: { id: auth.sessionId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    this.blockedLogoutAttempts.delete(auth.sessionId);
     this.revokedSessions$.next(auth.sessionId);
     return { loggedOut: true };
   }

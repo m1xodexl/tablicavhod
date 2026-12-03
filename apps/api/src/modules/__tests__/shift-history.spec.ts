@@ -61,7 +61,7 @@ describe('История смен сотрудника', () => {
     expect(snapshotCreate).toHaveBeenCalledWith({ data: { shiftId: 'shift-1', summary: { shiftId: 'shift-1' }, detail: { shift: { shiftId: 'shift-1' } } } });
   });
 
-  it('позволяет принудительно завершить только свою смену с нерелизами, сохранив заявку и запись в журнале', async () => {
+  it('не завершает смену с нерелизами и не изменяет заявку', async () => {
     const blockingOrder = { id: 'order-1', orderNumber: 1, dailyNumber: 1, externalId: null, rubAmount: '1000', remainingRub: '1000', status: { name: 'Нерелиз' } };
     const audit = { log: vi.fn() };
     const tx = {
@@ -75,12 +75,10 @@ describe('История смен сотрудника', () => {
     vi.spyOn(service, 'getAdminReportDetail').mockResolvedValue({ shift: { shiftId: 'shift-1' } } as any);
 
     await expect(service.finishShift('shift-1', 'employee-1')).rejects.toThrow('Нельзя завершить смену');
-    await expect(service.finishShift('shift-1', 'another-employee', true)).rejects.toThrow('Смена не найдена');
-    await service.finishShift('shift-1', 'employee-1', true);
-
-    expect(tx.shift.update).toHaveBeenCalledTimes(1);
+    await expect(service.finishShift('shift-1', 'another-employee')).rejects.toThrow('Смена не найдена');
+    expect(tx.shift.update).not.toHaveBeenCalled();
     expect(tx.sheetOrder.update).not.toHaveBeenCalled();
-    expect(tx.shiftReportSnapshot.create).toHaveBeenCalledTimes(1);
-    expect(audit.log).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'SHIFT_FINISHED', newData: { forced: true, blockingOrderIds: ['order-1'] } }));
+    expect(tx.shiftReportSnapshot.create).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
   });
 });

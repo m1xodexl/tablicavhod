@@ -281,14 +281,6 @@ export function Sidebar() {
               type="button"
               title={hasActiveShiftBlock ? 'Сначала завершите текущую смену' : 'Выйти из профиля'}
               onClick={async () => {
-                if (hasActiveShiftBlock) {
-                  pushToast({
-                    title: 'Выход недоступен',
-                    description: 'Сначала завершите текущую смену',
-                    variant: 'danger',
-                  });
-                  return;
-                }
                 try {
                   await api.post('/employees/logout');
                   queryClient.clear();
@@ -297,7 +289,7 @@ export function Sidebar() {
                 } catch (err) {
                   if (err instanceof ApiError && err.status !== 401) {
                     pushToast({
-                      title: 'Не удалось выйти',
+                      title: hasActiveShiftBlock && err.status === 409 ? 'Выход недоступен' : 'Не удалось выйти',
                       description: err.message,
                       variant: 'danger',
                     });

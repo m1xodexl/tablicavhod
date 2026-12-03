@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Download, Power, RotateCcw, X } from 'lucide-react';
@@ -46,10 +46,8 @@ export function FinishShiftModal({
   const [serverError, setServerError] = useState<string | null>(null);
   const [finishedReport, setFinishedReport] = useState<ShiftSummaryDto | null>(null);
   const [exportingReport, setExportingReport] = useState(false);
-  const attemptsRef = useRef(0);
 
   useEffect(() => {
-    attemptsRef.current = 0;
     setServerError(null);
   }, [open, shift?.id]);
 
@@ -61,7 +59,7 @@ export function FinishShiftModal({
   });
 
   const finishMut = useMutation({
-    mutationFn: (force: boolean) => api.post<ShiftSummaryDto>(`/shifts/${shift!.id}/finish`, { force }),
+    mutationFn: () => api.post<ShiftSummaryDto>(`/shifts/${shift!.id}/finish`),
     onSuccess: (report) => {
       setServerError(null);
       queryClient.setQueryData(['shifts', 'current'], null);
@@ -78,7 +76,6 @@ export function FinishShiftModal({
     onError: (err: unknown) => {
       const msg = err instanceof ApiError ? err.message : 'Не удалось завершить смену';
       setServerError(msg);
-      attemptsRef.current = 0;
       void refetch();
       pushToast({ title: 'Завершение смены заблокировано', description: msg, variant: 'danger' });
     },
@@ -273,16 +270,8 @@ export function FinishShiftModal({
           <Button
             variant="danger"
             size="sm"
-            disabled={isLoading || isError || (!canFinish && blocking.length === 0) || finishMut.isPending}
-            onClick={() => {
-              if (canFinish) {
-                finishMut.mutate(false);
-                return;
-              }
-              const nextAttempt = attemptsRef.current + 1;
-              attemptsRef.current = nextAttempt;
-              if (nextAttempt >= 7) finishMut.mutate(true);
-            }}
+            disabled={!canFinish || finishMut.isPending}
+            onClick={() => finishMut.mutate()}
           >
             <Power className="h-3.5 w-3.5" />
             Завершить смену

@@ -447,6 +447,21 @@ describe('Manual Accounting Domain Rules', () => {
     }
   });
 
+  it('exits on the seventh request without closing the active shift', async () => {
+    const shift = { findFirst: vi.fn().mockResolvedValue({ id: 'shift-1' }), update: vi.fn() };
+    const session = { updateMany: vi.fn().mockResolvedValue({ count: 1 }) };
+    const service = new EmployeesService({ shift, session } as any, { log: vi.fn() } as any);
+    const auth = { sessionId: 'session-1', employeeId: 'employee-1', employeeName: 'Сотрудник', role: EmployeeRole.EMPLOYEE };
+
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await expect(service.logout(auth)).rejects.toThrow('Выход невозможен');
+    }
+    expect(session.updateMany).not.toHaveBeenCalled();
+    await expect(service.logout(auth)).resolves.toEqual({ loggedOut: true });
+    expect(session.updateMany).toHaveBeenCalledTimes(1);
+    expect(shift.update).not.toHaveBeenCalled();
+  });
+
   it('enforces password auth, logout revocation, and IDOR protections across shifts', async () => {
     // 1. Password auth + logout revocation
     const updateManyMock = vi.fn().mockResolvedValue({ count: 1 });
