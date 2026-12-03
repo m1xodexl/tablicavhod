@@ -15,7 +15,7 @@ const dataDir = resolve(process.cwd(), '.pgdata');
 
 const pg = new EmbeddedPostgres({
   databaseDir: dataDir,
-  user: 'processing_user',
+  user: 'sheets_user',
   password: databasePassword,
   port: 5432,
   persistent: true,

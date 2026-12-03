@@ -24,9 +24,9 @@
 Подключитесь к локальному PostgreSQL (через `psql` или pgAdmin) и выполните:
 
 ```sql
-CREATE USER processing_user WITH PASSWORD '0f89e1894550c1f16fdb480deccfc0944236c8aa12877e3684dab63335b865d6';
-CREATE DATABASE processing_dev OWNER processing_user;
-GRANT ALL PRIVILEGES ON DATABASE processing_dev TO processing_user;
+CREATE USER sheets_user WITH PASSWORD '0f89e1894550c1f16fdb480deccfc0944236c8aa12877e3684dab63335b865d6';
+CREATE DATABASE processing_dev OWNER sheets_user;
+GRANT ALL PRIVILEGES ON DATABASE processing_dev TO sheets_user;
 ```
 
 ### 2. Настройка `.env`
@@ -40,7 +40,7 @@ cp .env.example .env
 Пример `.env`:
 
 ```env
-DATABASE_URL=postgresql://processing_user:0f89e1894550c1f16fdb480deccfc0944236c8aa12877e3684dab63335b865d6@localhost:5432/processing_dev
+DATABASE_URL=postgresql://sheets_user:0f89e1894550c1f16fdb480deccfc0944236c8aa12877e3684dab63335b865d6@localhost:5432/processing_dev
 API_PORT=3001
 FRONTEND_URL=http://localhost:5173
 STORAGE_PATH=./storage
@@ -94,7 +94,7 @@ npm run dev
 ## Типичные ошибки и их решение
 
 - **`ECONNREFUSED 127.0.0.1:5432`** — служба PostgreSQL не запущена. Запустите PostgreSQL (в Windows: `Services -> postgresql-x64-17`) и проверьте `DATABASE_URL` в `.env`.
-- **`password authentication failed`** — проверьте логин/пароль в `DATABASE_URL` и права пользователя `processing_user`.
+- **`password authentication failed`** — проверьте логин/пароль в `DATABASE_URL` и права пользователя `sheets_user`.
 - **`Не выбран профиль сотрудника`** — выберите сотрудника на стартовом экране `/select-employee`.
 
 ## Дополнительная документация
