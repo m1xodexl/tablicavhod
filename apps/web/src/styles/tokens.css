@@ -1,0 +1,99 @@
+:root,
+[data-theme='dark'] {
+  --bg: #0B0C14;
+  --sidebar: #0F101A;
+  --surface: #141625;
+  --elevated: #1A1D31;
+  --hover: #1E2238;
+  --border: #252942;
+  --text-primary: #F1F2F7;
+  --text-secondary: #9CA3AF;
+  --text-muted: #6B7280;
+  --accent: #6D5DFB;
+  --accent-muted: rgba(109, 93, 251, 0.16);
+  --success: #34D399;
+  --success-muted: rgba(52, 211, 153, 0.14);
+  --warning: #FBBF24;
+  --warning-muted: rgba(251, 191, 36, 0.15);
+  --danger: #F87171;
+  --danger-muted: rgba(248, 113, 113, 0.15);
+  --row-selected: rgba(109, 93, 251, 0.12);
+}
+
+[data-theme='light'] {
+  --bg: #F5F6F8;
+  --sidebar: #ECEEF2;
+  --surface: #FFFFFF;
+  --elevated: #F8F9FB;
+  --hover: #F0F2F5;
+  --border: #DCE0E6;
+  --text-primary: #141619;
+  --text-secondary: #4E5460;
+  --text-muted: #7C828E;
+  --accent: #3B66EB;
+  --accent-muted: rgba(59, 102, 235, 0.1);
+  --success: #1F9363;
+  --success-muted: rgba(31, 147, 99, 0.11);
+  --warning: #B87D14;
+  --warning-muted: rgba(184, 125, 20, 0.12);
+  --danger: #C93E3E;
+  --danger-muted: rgba(201, 62, 62, 0.11);
+  --row-selected: rgba(59, 102, 235, 0.08);
+}
+
+:root {
+  --sidebar-width: 216px;
+  --sidebar-collapsed-width: 56px;
+  --header-height: 48px;
+  --row-height-standard: 44px;
+  --row-height-compact: 36px;
+  --control-height: 34px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--border);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

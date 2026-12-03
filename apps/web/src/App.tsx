@@ -1,0 +1,284 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
+import { EmployeeRole, LostPaymentsResponseDto, ShiftDto } from '@processing/shared';
+import { api } from './shared/api/client';
+import { useWorkspaceStore } from './shared/store/workspaceStore';
+import { ToastContainer } from './shared/ui/primitives';
+import { CommandPalette } from './widgets/CommandPalette';
+import { Header } from './widgets/Header';
+import { Sidebar } from './widgets/Sidebar';
+const EmployeeSelectPage = lazy(() => import('./pages/EmployeeSelectPage').then((m) => ({ default: m.EmployeeSelectPage })));
+const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const SheetWorkspacePage = lazy(() => import('./pages/SheetWorkspacePage').then((m) => ({ default: m.SheetWorkspacePage })));
+const LostPaymentsPage = lazy(() => import('./pages/LostPaymentsPage').then((m) => ({ default: m.LostPaymentsPage })));
+const HandoversPage = lazy(() => import('./pages/HandoversPage').then((m) => ({ default: m.HandoversPage })));
+const DictionariesPage = lazy(() => import('./pages/DictionariesPage').then((m) => ({ default: m.DictionariesPage })));
+const FinanceAnalyticsPage = lazy(() => import('./pages/FinanceAndReportsPages').then((m) => ({ default: m.FinanceAnalyticsPage })));
+const EmployeesPage = lazy(() => import('./pages/TeamAndSystemPages').then((m) => ({ default: m.EmployeesPage })));
+const SettingsPage = lazy(() => import('./pages/TeamAndSystemPages').then((m) => ({ default: m.SettingsPage })));
+const AuditPage = lazy(() => import('./pages/TeamAndSystemPages').then((m) => ({ default: m.AuditPage })));
+const ShiftReportsPage = lazy(() => import('./pages/ShiftReportsPage').then((m) => ({ default: m.ShiftReportsPage })));
+
+function PageLoading() {
+  return <div role="status" className="flex min-h-[180px] items-center justify-center gap-2 text-[13px] text-text-secondary"><span className="h-4 w-4 animate-spin rounded-full border-2 border-border border-t-accent" />Загрузка раздела...</div>;
+}
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
+
+function WorkspaceShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const sessionToken = useWorkspaceStore((s) => s.sessionToken);
+  const role = useWorkspaceStore((s) => s.employeeRole) ?? EmployeeRole.EMPLOYEE;
+  const isEmployee = role === EmployeeRole.EMPLOYEE;
+  const isAdmin = (role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN);
+  const employeeId = useWorkspaceStore((s) => s.employeeId);
+  const [hiddenLost, setHiddenLost] = useState<string[]>([]);
+
+  const { data: shift = null } = useQuery({
+    queryKey: ['shifts', 'current'],
+    queryFn: () => api.get<ShiftDto | null>('/shifts/current'),
+    enabled: Boolean(sessionToken),
+  });
+
+  const { data: lostBannerData } = useQuery({
+    queryKey: ['lost-payments', 'shift-banner'],
+    queryFn: () => api.get<LostPaymentsResponseDto>('/sheet-orders/lost-payments'),
+    enabled: Boolean(sessionToken && (shift || isAdmin)),
+  });
+  const lostStorageKey = `pw-hidden-lost:${employeeId ?? ''}:${shift?.id ?? ''}`;
+  useEffect(() => {
+    const read = () => { try { setHiddenLost(JSON.parse(localStorage.getItem(lostStorageKey) ?? '[]')); } catch { setHiddenLost([]); } };
+    read();
+    window.addEventListener('storage', read);
+    return () => window.removeEventListener('storage', read);
+  }, [lostStorageKey]);
+  const shiftLostCount = shift || isAdmin ? (lostBannerData?.items.filter((p) => !hiddenLost.includes(p.id)).length ?? 0) : 0;
+  useEffect(() => {
+    if (!lostBannerData) return;
+    const currentIds = new Set(lostBannerData.items.map((p) => p.id));
+    setHiddenLost((previous) => {
+      const next = previous.filter((id) => currentIds.has(id));
+      if (next.length !== previous.length) localStorage.setItem(lostStorageKey, JSON.stringify(next));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [lostBannerData, lostStorageKey]);
+
+  const { data: handoversBannerData } = useQuery({
+    queryKey: ['handovers', 'shift-banner'],
+    queryFn: () => api.get<{ totalCount: number }>('/sheet-orders/handovers'),
+    enabled: Boolean(sessionToken),
+  });
+  const handoversBannerCount = handoversBannerData?.totalCount ?? 0;
+
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  useEffect(() => {
+    if (!shift) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const update = () => {
+      setElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - new Date(shift.startedAt).getTime()) / 1000)),
+      );
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [shift]);
+
+  // Синхронизация изменений заявок и потеряшек в реальном времени через заголовок x-session-token (без токена в URL)
+  useEffect(() => {
+    if (!sessionToken) return;
+    const setSyncConnected = useWorkspaceStore.getState().setSyncConnected;
+    let cancelled = false;
+    let controller: AbortController | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let hasConnectedOnce = false;
+
+    const connect = async () => {
+      if (cancelled) return;
+      controller = new AbortController();
+      try {
+        const res = await fetch('/api/v1/sheet-orders/events', {
+          headers: { 'x-session-token': sessionToken, Accept: 'text/event-stream' },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          setSyncConnected(false);
+          if (!cancelled) reconnectTimer = setTimeout(connect, 3000);
+          return;
+        }
+        setSyncConnected(true);
+        if (hasConnectedOnce) {
+          // После переподключения подтягиваем изменения, произошедшие за время разрыва связи
+          void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
+          void queryClient.invalidateQueries({ queryKey: ['lost-payments'] });
+          void queryClient.invalidateQueries({ queryKey: ['handovers'] });
+        }
+        hasConnectedOnce = true;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() ?? '';
+          for (const frame of frames) {
+            if (frame.includes('data:')) {
+              void queryClient.invalidateQueries({ queryKey: ['shifts'] });
+              void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
+              void queryClient.invalidateQueries({ queryKey: ['lost-payments'] });
+              void queryClient.invalidateQueries({ queryKey: ['handovers'] });
+            }
+          }
+        }
+      } catch {
+        // ignore abort or network error, handle reconnect below
+      }
+      setSyncConnected(false);
+      if (!cancelled) {
+        reconnectTimer = setTimeout(connect, 3000);
+      }
+    };
+
+    void connect();
+
+    return () => {
+      cancelled = true;
+      setSyncConnected(false);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      controller?.abort();
+    };
+  }, [sessionToken]);
+
+  if (!sessionToken) {
+    return <Navigate to="/select-employee" replace />;
+  }
+
+  const pageTitles: Record<string, string> = {
+    '/': isEmployee ? 'Моя смена — Таблица заявок' : 'Обзор',
+    '/sheet': 'Таблица заявок',
+    '/lost-payments': 'Потеряшки',
+    '/handovers': 'Передачки',
+    '/dictionaries': 'Справочники и проценты',
+    '/finance': 'Финансы',
+    '/employees': 'Сотрудники и роли',
+    '/shift-reports': 'Отчёты по сменам',
+    '/audit': 'Журнал изменений',
+    '/settings': 'Настройки и ставки',
+  };
+
+  const title = pageTitles[location.pathname] ?? 'Processing Workspace';
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex bg-bg text-text-primary">
+      <Sidebar />
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        <Header title={title} shift={shift} elapsedSeconds={elapsedSeconds} />
+        {(shift || isAdmin) && shiftLostCount > 0 && (
+          <div
+            role="status"
+            className="shrink-0 border-b border-amber-500/50 bg-amber-500/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-amber-100"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>
+                {isEmployee
+                  ? `Внимание: у вас есть заявки с потеряшками (${shiftLostCount} шт.).`
+                  : `Внимание: в доступных заявках есть потеряшки (${shiftLostCount} шт.).`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/lost-payments')}
+              className="rounded-[5px] border border-amber-400/60 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition-colors"
+            >
+              Посмотреть
+            </button>
+            <button type="button" onClick={() => { const ids = lostBannerData?.items.map((p) => p.id) ?? []; localStorage.setItem(lostStorageKey, JSON.stringify(ids)); setHiddenLost(ids); }} className="rounded border border-amber-400/60 px-2 py-1">Скрыть</button>
+          </div>
+        )}
+        {handoversBannerCount > 0 && location.pathname !== '/handovers' && (
+          <div
+            role="status"
+            className="shrink-0 border-b border-purple-500/50 bg-purple-500/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-purple-100"
+          >
+            <div className="flex items-center gap-2">
+              <ArrowRightLeft className="h-4 w-4 text-purple-300 shrink-0" />
+              <span>
+                {isEmployee
+                  ? `Внимание: есть заявки, ожидающие передачи (${handoversBannerCount} шт.).`
+                  : `Внимание: в разделе «Передачки» есть заявки (${handoversBannerCount} шт.).`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/handovers')}
+              className="rounded-[5px] border border-purple-400/60 bg-purple-500/25 hover:bg-purple-500/35 px-2.5 py-1 text-[11px] font-semibold text-purple-100 transition-colors"
+            >
+              Посмотреть
+            </button>
+          </div>
+        )}
+        <Suspense fallback={<PageLoading />}><Routes>
+          <Route
+            path="/"
+            element={isEmployee ? <SheetWorkspacePage shift={shift} /> : <OverviewPage />}
+          />
+          <Route path="/lost-payments" element={<LostPaymentsPage />} />
+          <Route path="/handovers" element={<HandoversPage shift={shift} />} />
+
+          {/* Management routes (blocked for Employee) */}
+          {!isEmployee && (
+            <>
+              <Route path="/sheet" element={<SheetWorkspacePage shift={shift} />} />
+              <Route path="/dictionaries" element={<DictionariesPage />} />
+              <Route path="/finance" element={<FinanceAnalyticsPage />} />
+              <Route path="/employees" element={<EmployeesPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+            </>
+          )}
+
+          {/* Admin-only routes */}
+          {isAdmin && (
+            <>
+              <Route path="/shift-reports" element={<ShiftReportsPage />} />
+              <Route path="/audit" element={<AuditPage />} />
+            </>
+          )}
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes></Suspense>
+      </div>
+      {!isEmployee && <CommandPalette />}
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Suspense fallback={<PageLoading />}><Routes>
+          <Route path="/select-employee" element={<EmployeeSelectPage />} />
+          <Route path="/*" element={<WorkspaceShell />} />
+        </Routes></Suspense>
+        <ToastContainer />
+      </BrowserRouter>
+    </QueryClientProvider>
+  );
+}

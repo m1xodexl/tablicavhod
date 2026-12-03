@@ -1,0 +1,375 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EmployeeRole {
+  EMPLOYEE
+  TEAM_LEAD
+  ADMIN
+  TECH_ADMIN
+}
+
+enum ShiftStatus {
+  WORKING
+  ON_BREAK
+  FINISHED
+}
+
+enum SheetPaymentStatus {
+  PAID
+  LOST
+}
+
+enum SheetShiftPeriod {
+  NIGHT
+  MORNING
+  EVENING
+}
+
+model Employee {
+  id           String       @id @default(uuid()) @db.Uuid
+  displayName  String       @map("display_name")
+  role         EmployeeRole @default(EMPLOYEE)
+  isActive     Boolean      @default(true) @map("is_active")
+  deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  passwordHash String?      @map("password_hash")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions    Session[]
+  shifts      Shift[]
+  sheetOrders SheetOrder[]
+  preferences UserPreference?
+  auditLogs   AuditLog[]
+
+  @@map("employees")
+}
+
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  employeeId String    @map("employee_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("sessions")
+}
+
+model Shift {
+  id          String            @id @default(uuid()) @db.Uuid
+  employeeId  String            @map("employee_id") @db.Uuid
+  status      ShiftStatus       @default(WORKING)
+  shiftPeriod SheetShiftPeriod? @map("shift_period")
+  startedAt   DateTime          @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt     DateTime?         @map("ended_at") @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee       Employee             @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  breaks         ShiftBreak[]
+  sheetOrders    SheetOrder[]
+  auditLogs      AuditLog[]
+  reportSnapshot ShiftReportSnapshot?
+
+  @@index([employeeId, status])
+  @@index([startedAt(sort: Desc)])
+  @@map("shifts")
+}
+
+model ShiftBreak {
+  id        String    @id @default(uuid()) @db.Uuid
+  shiftId   String    @map("shift_id") @db.Uuid
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@index([shiftId])
+  @@map("shift_breaks")
+}
+
+model ShiftReportSnapshot {
+  shiftId   String   @id @map("shift_id") @db.Uuid
+  summary   Json
+  detail    Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@map("shift_report_snapshots")
+}
+
+model UserPreference {
+  id                String @id @default(uuid()) @db.Uuid
+  employeeId        String @unique @map("employee_id") @db.Uuid
+  theme             String @default("dark")
+  timezone          String @default("Europe/Moscow")
+  tablePreferences  Json   @default("{}") @map("table_preferences")
+  layoutPreferences Json   @default("{}") @map("layout_preferences")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@map("user_preferences")
+}
+
+model SystemSettings {
+  id                   String   @id @default(uuid()) @db.Uuid
+  timezone             String   @default("Europe/Moscow")
+  rubPrecision         Int      @default(2) @map("rub_precision")
+  usdtPrecision        Int      @default(4) @map("usdt_precision")
+  ratePrecision        Int      @default(4) @map("rate_precision")
+  defaultBuyRate       Decimal  @default(90.0000) @map("default_buy_rate") @db.Decimal(18, 4)
+  defaultSellRate      Decimal  @default(91.5000) @map("default_sell_rate") @db.Decimal(18, 4)
+  teamLeadCanEditRates Boolean  @default(true) @map("team_lead_can_edit_rates")
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("system_settings")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  employeeId   String?  @map("employee_id") @db.Uuid
+  shiftId      String?  @map("shift_id") @db.Uuid
+  action       String
+  entityType   String   @map("entity_type")
+  entityId     String   @map("entity_id")
+  reason       String?
+  previousData Json?    @map("previous_data")
+  newData      Json?    @map("new_data")
+  requestId    String?  @map("request_id")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  shift    Shift?    @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+model OrderCategory {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String   @unique
+  profitPercent Decimal? @map("profit_percent") @db.Decimal(8, 4)
+  color         String   @default("blue")
+  isActive      Boolean  @default(true) @map("is_active")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders SheetOrder[]
+
+  @@map("order_categories")
+}
+
+model OrderStatusConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  color     String   @default("green")
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders SheetOrder[]
+
+  @@map("order_status_configs")
+}
+
+model OrderSourceConfig {
+  id                    String   @id @default(uuid()) @db.Uuid
+  name                  String   @unique
+  personalProfitPercent Decimal  @default(20.0000) @map("personal_profit_percent") @db.Decimal(8, 4)
+  color                 String   @default("slate")
+  isActive              Boolean  @default(true) @map("is_active")
+  sortOrder             Int      @default(0) @map("sort_order")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders SheetOrder[]
+
+  @@map("order_source_configs")
+}
+
+model OrderAccountConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  color     String   @default("indigo")
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders SheetOrder[]
+
+  @@map("order_accounts")
+}
+
+model OrderBankConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  color     String   @default("slate")
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  orders   SheetOrder[]
+  phones   SheetOrderPhone[]
+  payments SheetPayment[]
+
+  @@map("order_banks")
+}
+
+model OrderMerchantConfig {
+  id                 String   @id @default(uuid()) @db.Uuid
+  name               String   @unique
+  groupName          String?  @map("group_name")
+  coefficient        Decimal  @default(1.0000) @db.Decimal(10, 4)
+  nightCoefficient   Decimal? @map("night_coefficient") @db.Decimal(10, 4)
+  morningCoefficient Decimal? @map("morning_coefficient") @db.Decimal(10, 4)
+  eveningCoefficient Decimal? @map("evening_coefficient") @db.Decimal(10, 4)
+  defaultRate        Decimal  @default(90.0000) @map("default_rate") @db.Decimal(18, 4)
+  color              String   @default("blue")
+  isActive           Boolean  @default(true) @map("is_active")
+  sortOrder          Int      @default(0) @map("sort_order")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payments SheetPayment[]
+
+  @@map("order_merchants")
+}
+
+model SheetOrder {
+  id                           String           @id @default(uuid()) @db.Uuid
+  orderNumber                  Int              @default(autoincrement()) @map("order_number")
+  dailyDate                    String           @default("") @map("daily_date")
+  dailyNumber                  Int              @default(1) @map("daily_number")
+  externalId                   String?          @map("external_id")
+  employeeId                   String           @map("employee_id") @db.Uuid
+  shiftId                      String?          @map("shift_id") @db.Uuid
+  shiftPeriod                  SheetShiftPeriod @default(MORNING) @map("shift_period")
+  categoryId                   String?          @map("category_id") @db.Uuid
+  sourceId                     String?          @map("source_id") @db.Uuid
+  statusId                     String?          @map("status_id") @db.Uuid
+  accountId                    String?          @map("account_id") @db.Uuid
+  accountName                  String?          @map("account_name")
+  telegram                     String?
+  telegramId                   String?          @map("telegram_id")
+  phone                        String?
+  fullName                     String?          @map("full_name")
+  bankId                       String?          @map("bank_id") @db.Uuid
+  bankName                     String?          @map("bank_name")
+  rate                         Decimal          @default(90.0000) @db.Decimal(18, 4)
+  rubAmount                    Decimal          @default(0) @map("rub_amount") @db.Decimal(18, 2)
+  usdtAmount                   Decimal          @default(0) @map("usdt_amount") @db.Decimal(18, 4)
+  paidRub                      Decimal          @default(0) @map("paid_rub") @db.Decimal(18, 2)
+  remainingRub                 Decimal          @default(0) @map("remaining_rub") @db.Decimal(18, 2)
+  appliedProfitPercent         Decimal?         @map("applied_profit_percent") @db.Decimal(8, 4)
+  appliedPersonalProfitPercent Decimal?         @map("applied_personal_profit_percent") @db.Decimal(8, 4)
+  profitRub                    Decimal          @default(0) @map("profit_rub") @db.Decimal(18, 2)
+  profitUsdt                   Decimal          @default(0) @map("profit_usdt") @db.Decimal(18, 4)
+  personalProfitUsdt           Decimal          @default(0) @map("personal_profit_usdt") @db.Decimal(18, 4)
+  comment                      String?
+  handoverState                String?          @map("handover_state")
+  handoverFromEmployeeId       String?          @map("handover_from_employee_id") @db.Uuid
+  handoverFromShiftId          String?          @map("handover_from_shift_id") @db.Uuid
+  handoverTargetEmployeeId     String?          @map("handover_target_employee_id") @db.Uuid
+  handoverAssignedById         String?          @map("handover_assigned_by_id") @db.Uuid
+  handoverInitiatedAt          DateTime?        @map("handover_initiated_at") @db.Timestamptz(6)
+  handoverClaimedAt            DateTime?        @map("handover_claimed_at") @db.Timestamptz(6)
+  handoverComment              String?          @map("handover_comment")
+  handoverInitialRemainingRub  Decimal?         @map("handover_initial_remaining_rub") @db.Decimal(18, 2)
+  handoverInitialPaidRub       Decimal?         @map("handover_initial_paid_rub") @db.Decimal(18, 2)
+  createdAt                    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  shift    Shift?              @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  category OrderCategory?      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  source   OrderSourceConfig?  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  status   OrderStatusConfig?  @relation(fields: [statusId], references: [id], onDelete: Restrict)
+  account  OrderAccountConfig? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  bank     OrderBankConfig?    @relation(fields: [bankId], references: [id], onDelete: Restrict)
+  phones   SheetOrderPhone[]
+  payments SheetPayment[]
+
+  @@index([employeeId, createdAt(sort: Desc)])
+  @@index([orderNumber])
+  @@index([dailyDate, dailyNumber])
+  @@index([shiftId])
+  @@index([statusId])
+  @@index([categoryId])
+  @@index([sourceId])
+  @@index([accountId])
+  @@map("sheet_orders")
+}
+
+model SheetOrderPhone {
+  id           String   @id @default(uuid()) @db.Uuid
+  sheetOrderId String   @map("sheet_order_id") @db.Uuid
+  phone        String
+  fullName     String?  @map("full_name")
+  bankId       String?  @map("bank_id") @db.Uuid
+  bankName     String?  @map("bank_name")
+  requisite    String?
+  comment      String?
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sheetOrder SheetOrder       @relation(fields: [sheetOrderId], references: [id], onDelete: Cascade)
+  bank       OrderBankConfig? @relation(fields: [bankId], references: [id], onDelete: Restrict)
+
+  @@index([sheetOrderId, sortOrder])
+  @@map("sheet_order_phones")
+}
+
+model SheetPayment {
+  id              String             @id @default(uuid()) @db.Uuid
+  sheetOrderId    String             @map("sheet_order_id") @db.Uuid
+  rubAmount       Decimal            @map("rub_amount") @db.Decimal(18, 2)
+  rate            Decimal            @db.Decimal(18, 4)
+  usdtAmount      Decimal            @map("usdt_amount") @db.Decimal(18, 4)
+  isAutoUsdt      Boolean            @default(false) @map("is_auto_usdt")
+  status          SheetPaymentStatus @default(PAID) @map("status")
+  coefficient     Decimal?           @db.Decimal(10, 4)
+  effectiveUsdt   Decimal            @default(0) @map("effective_usdt") @db.Decimal(18, 4)
+  merchantId      String?            @map("merchant_id") @db.Uuid
+  merchantName    String?            @map("merchant_name")
+  bankId          String?            @map("bank_id") @db.Uuid
+  bankName        String?            @map("bank_name")
+  requisite       String?
+  platformOrderId String?            @map("platform_order_id")
+  comment         String?
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  sheetOrder SheetOrder           @relation(fields: [sheetOrderId], references: [id], onDelete: Cascade)
+  merchant   OrderMerchantConfig? @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  bank       OrderBankConfig?     @relation(fields: [bankId], references: [id], onDelete: Restrict)
+
+  @@index([sheetOrderId, createdAt])
+  @@index([status, sheetOrderId])
+  @@map("sheet_payments")
+}
+
+model LostPaymentClosure {
+  id              String   @id @default(uuid()) @db.Uuid
+  paymentId       String   @map("payment_id") @db.Uuid
+  orderId         String   @map("order_id") @db.Uuid
+  orderNumber     Int      @map("order_number")
+  closedById      String   @map("closed_by_id") @db.Uuid
+  closedByName    String   @map("closed_by_name")
+  shiftId         String?  @map("shift_id") @db.Uuid
+  rubAmount       Decimal  @map("rub_amount") @db.Decimal(18, 2)
+  usdtAmount      Decimal  @map("usdt_amount") @db.Decimal(18, 4)
+  platformOrderId String?  @map("platform_order_id")
+  closingComment  String?  @map("closing_comment")
+  closedAt        DateTime @default(now()) @map("closed_at") @db.Timestamptz(6)
+
+  @@index([shiftId])
+  @@map("lost_payment_closures")
+}

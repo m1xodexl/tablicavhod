@@ -1,0 +1,11 @@
+@import './styles/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Гарантируем читаемый фон и цвет текста у выпадающих списков в Windows/Chrome */
+select option {
+  background-color: var(--bg-surface, #13141f);
+  color: var(--text-primary, #f8fafc);
+}

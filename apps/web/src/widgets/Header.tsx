@@ -1,0 +1,122 @@
+import { useState } from 'react';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, Play, Power, Search } from 'lucide-react';
+import {
+  EmployeeRole,
+  SHIFT_STATUS_LABELS,
+  SheetShiftPeriod,
+  ShiftDto,
+  ShiftStatus,
+  formatDurationClock,
+} from '@processing/shared';
+import { api } from '../shared/api/client';
+import { useWorkspaceStore } from '../shared/store/workspaceStore';
+import { Button } from '../shared/ui/primitives';
+import { ShiftPeriodBadge, StartShiftModal } from './StartShiftModal';
+import { FinishShiftModal } from './FinishShiftModal';
+
+interface HeaderProps {
+  title: string;
+  shift: ShiftDto | null;
+  elapsedSeconds: number;
+}
+
+export function Header({ title, shift, elapsedSeconds }: HeaderProps) {
+  const queryClient = useQueryClient();
+  const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
+  const role = useWorkspaceStore((s) => s.employeeRole) ?? EmployeeRole.EMPLOYEE;
+  const pushToast = useWorkspaceStore((s) => s.pushToast);
+  const [startModalOpen, setStartModalOpen] = useState(false);
+  const [finishModalOpen, setFinishModalOpen] = useState(false);
+
+  const startShiftMut = useMutation({
+    mutationFn: (shiftPeriod: SheetShiftPeriod) => api.post('/shifts/start', { shiftPeriod }),
+    onSuccess: () => {
+      setStartModalOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      pushToast({ title: 'Смена начата', variant: 'success' });
+    },
+    onError: (e: Error) => pushToast({ title: 'Ошибка', description: e.message, variant: 'danger' }),
+  });
+
+  const shiftStatus: ShiftStatus = shift ? (shift.status as ShiftStatus) : ShiftStatus.NOT_IN_SHIFT;
+
+  return (
+    <header className="h-[48px] shrink-0 border-b border-border bg-surface px-4 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <h1 className="text-[14px] font-semibold text-text-primary truncate">{title}</h1>
+        {role !== EmployeeRole.EMPLOYEE && (
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            className="hidden md:flex items-center gap-2 h-7 px-2.5 rounded-[6px] border border-border bg-elevated text-[12px] text-text-muted hover:text-text-primary hover:bg-hover transition-colors"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span>Поиск по разделам и операциям...</span>
+            <kbd className="rounded-[3px] border border-border bg-surface px-1 text-[10px]">Ctrl+K</kbd>
+          </button>
+        )}
+      </div>
+
+      {(role !== EmployeeRole.ADMIN && role !== EmployeeRole.TECH_ADMIN) && <div className="flex items-center gap-2 shrink-0">
+        {!shift ? (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={startShiftMut.isPending}
+            onClick={() => setStartModalOpen(true)}
+          >
+            <Play className="h-3.5 w-3.5" />
+            Начать смену
+          </Button>
+        ) : (
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 h-7 rounded-[6px] border border-border bg-elevated px-2.5 text-[12px] font-medium text-text-primary hover:bg-hover tabular-nums"
+              >
+                <span className="h-2 w-2 rounded-full bg-success" />
+                <span>{SHIFT_STATUS_LABELS[shiftStatus]}</span>
+                <ShiftPeriodBadge
+                  shiftPeriod={shift.shiftPeriod}
+                  needsReview={shift.shiftPeriodNeedsReview}
+                  compact
+                />
+                <span className="text-text-secondary">{formatDurationClock(elapsedSeconds)}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-text-muted" />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content
+                align="end"
+                sideOffset={6}
+                className="z-50 w-52 rounded-[6px] border border-border bg-surface p-1 shadow-xl"
+              >
+                <DropdownMenu.Item
+                  onSelect={() => setFinishModalOpen(true)}
+                  className="flex items-center gap-2 rounded-[4px] px-2.5 py-1.5 text-[12px] text-danger hover:bg-hover cursor-pointer outline-none"
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  Завершить смену
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        )}
+      </div>}
+      <StartShiftModal
+        open={startModalOpen}
+        isPending={startShiftMut.isPending}
+        onClose={() => setStartModalOpen(false)}
+        onConfirm={(period) => startShiftMut.mutate(period)}
+      />
+      <FinishShiftModal
+        shift={shift}
+        open={finishModalOpen}
+        onClose={() => setFinishModalOpen(false)}
+      />
+    </header>
+  );
+}
