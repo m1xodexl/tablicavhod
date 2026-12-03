@@ -1,109 +1,26 @@
 # Таблица Входа
 
-Локальный интерактивный веб-терминал для сотрудников P2P-процессинга (направление **IN**: покупка USDT за RUB).
+Система учёта заявок, платежей, смен, передач и отчётов. Сайт обращается к API, API проверяет права и работает с PostgreSQL через Prisma.
 
-> Все финансовые операции, банки, реквизиты и чеки в текущей версии являются локальной **Sandbox-симуляцией**. Реальные банки, биржи и платёжные шлюзы не подключены.
+## Документация
 
-## Технологический стек
+- [Как всё устроено: руководство для владельца и разработчика](docs/guide.md) — от нажатия кнопки до сохранения, роли, расчёты и эксплуатация.
+- [База данных](docs/database.md) — таблицы, связи, просмотр и резервное копирование.
+- [API](docs/api.md) — авторизация, адреса, примеры запросов и список методов.
 
-- **Frontend:** React 18, TypeScript (strict), Vite, Tailwind CSS, Radix UI, TanStack Query, TanStack Table, Zustand, React Router, Recharts, Socket.IO Client
-- **Backend:** Node.js LTS, NestJS, TypeScript, Prisma ORM, WebSocket (Socket.IO), Swagger (`/docs`), Zod
-- **Database:** PostgreSQL 17 (транзакции, частичные уникальные индексы, `NUMERIC(18,2)`, `TIMESTAMPTZ`, Double-Entry Ledger)
-- **Testing & Tooling:** npm Workspaces, Vitest, Playwright, ESLint, Prettier
+Схема базы в коде: [schema.prisma](apps/api/prisma/schema.prisma). Общие формулы и типы находятся в [packages/shared/src](packages/shared/src). Остальные документы в `docs` относятся к предыдущим версиям и могут не соответствовать коду.
 
-## Системные требования
+## Запуск для разработки
 
-- **Node.js** `>= 20.18.0` (рекомендуется LTS 22.x)
-- **npm** `>= 10.0.0`
-- **PostgreSQL 17** (локальный экземпляр на `localhost:5432`, без Docker)
-
-## Быстрый старт (без Docker)
-
-### 1. Создание пользователя и базы данных PostgreSQL
-
-Подключитесь к локальному PostgreSQL (через `psql` или pgAdmin) и выполните:
-
-```sql
-CREATE USER sheets_user WITH PASSWORD '0f89e1894550c1f16fdb480deccfc0944236c8aa12877e3684dab63335b865d6';
-CREATE DATABASE processing_dev OWNER sheets_user;
-GRANT ALL PRIVILEGES ON DATABASE processing_dev TO sheets_user;
-```
-
-### 2. Настройка `.env`
-
-Скопируйте `.env.example` в `.env` и укажите ваш пароль:
-
-```bash
-cp .env.example .env
-```
-
-Пример `.env`:
-
-```env
-DATABASE_URL=postgresql://sheets_user:0f89e1894550c1f16fdb480deccfc0944236c8aa12877e3684dab63335b865d6@localhost:5432/processing_dev
-API_PORT=3001
-FRONTEND_URL=http://localhost:5173
-STORAGE_PATH=./storage
-SANDBOX_MODE=true
-SIMULATOR_ENABLED=true
-NODE_ENV=development
-```
-
-### 3. Установка зависимостей, миграции, seed и запуск
+Нужны Node.js версии не ниже 20.18, npm не ниже 10 и PostgreSQL. Создайте отдельную базу и пользователя PostgreSQL, скопируйте `.env.example` в `.env` и настройте `DATABASE_URL` и остальные параметры для своего окружения. Не используйте рабочую базу для экспериментов.
 
 ```bash
 npm install
 npm run db:generate
 npm run db:migrate
-npm run db:seed
 npm run dev
 ```
 
-Адреса после запуска:
-- **Frontend:** http://localhost:5173
-- **Backend API:** http://localhost:3001/api/v1
-- **Swagger UI:** http://localhost:3001/docs
-- **PostgreSQL:** `localhost:5432`
+По умолчанию сайт разработки работает на `http://localhost:5173`, API — на `http://localhost:3001/api/v1`, Swagger — на `http://localhost:3001/docs`. Настройки окружения могут менять адреса. Команда `npm run db:seed` заполняет базу начальными данными: изучите [скрипт](apps/api/prisma/seed.ts) перед запуском. `npm run db:reset` и аналогичные команды сброса могут уничтожить данные.
 
-## Доступные команды
-
-| Команда | Описание |
-| --- | --- |
-| `npm run dev` | Одновременный запуск Frontend и Backend (`concurrently`) |
-| `npm run dev:web` | Запуск только Frontend (Vite) |
-| `npm run dev:api` | Запуск только Backend (NestJS) |
-| `npm run build` | Сборка `shared`, `api` и `web` |
-| `npm run lint` | Проверка ESLint |
-| `npm run typecheck` | Проверка TypeScript во всех workspaces |
-| `npm run test` | Запуск unit/integration тестов (Vitest) |
-| `npm run test:e2e` | Запуск E2E тестов (Playwright) |
-| `npm run db:generate` | Генерация Prisma Client |
-| `npm run db:migrate` | Применение миграций PostgreSQL |
-| `npm run db:seed` | Заполнение БД демонстрационными данными (идемпотентно) |
-| `npm run db:studio` | Открытие Prisma Studio |
-| `npm run db:reset` | Безопасный сброс локальной тестовой БД с подтверждением |
-
-## Симулятор (Sandbox)
-
-В разделе **Настройки → Симулятор поступления заявок** доступны:
-- Запуск/остановка автоматического потока заявок в реальном времени (WebSocket)
-- Пресеты нагрузки: `Quiet Shift`, `Normal Load`, `Peak Load`, `Incident`, `Stress Test`
-- Пакетное создание: `1`, `10`, `100`, `1000` заявок
-- Сценарии: сверхкрупная заявка (недостаточный баланс), просрочка SLA, открытие апелляции, ошибка API
-
-## Типичные ошибки и их решение
-
-- **`ECONNREFUSED 127.0.0.1:5432`** — служба PostgreSQL не запущена. Запустите PostgreSQL (в Windows: `Services -> postgresql-x64-17`) и проверьте `DATABASE_URL` в `.env`.
-- **`password authentication failed`** — проверьте логин/пароль в `DATABASE_URL` и права пользователя `sheets_user`.
-- **`Не выбран профиль сотрудника`** — выберите сотрудника на стартовом экране `/select-employee`.
-
-## Дополнительная документация
-
-- [Архитектура проекта](docs/architecture.md)
-- [База данных и ограничения](docs/database.md)
-- [Бизнес-логика смен и обработки](docs/business-logic.md)
-- [Жизненный цикл заявки (State Machine)](docs/order-lifecycle.md)
-- [Финансовый учёт (Double-Entry Ledger)](docs/financial-ledger.md)
-- [REST API и WebSocket](docs/api.md)
-- [UX-решения](docs/ux-decisions.md)
-- [Тестирование](docs/testing.md)
+Проверки: `npm run typecheck`, `npm test`, `npm run build`. GitHub хранит код и документацию, но не является базой заявок и сам по себе не обновляет работающий сайт.

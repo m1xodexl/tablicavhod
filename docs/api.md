@@ -1,18 +1,69 @@
-# REST API & WebSocket
+# API: как сайт получает и меняет данные
 
-Base URL: `/api/v1` | Swagger UI: `/docs` | WebSocket namespace: `/ws`
+[На главную](../README.md) · [Общий гайд](guide.md) · [База данных](database.md)
 
-All endpoints (except `/health`, `/employees`, `/employees/select`) require `x-session-token` header (`SessionGuard`).
+## Что такое API
 
-## Key Endpoints
-- `GET /employees`, `POST /employees/select`
-- `GET /shifts/current`, `GET /shifts/history`, `GET /shifts/:id`, `GET /shifts/:id/statistics`, `POST /shifts/start`, `POST /shifts/:id/break/start`, `POST /shifts/:id/break/end`, `POST /shifts/:id/finish`
-- `GET /orders`, `GET /orders/:id`, `GET /orders/:id/history`, `GET /orders/:id/comments`, `POST /orders/:id/comments`, `POST /orders/:id/accept`, `POST /orders/:id/payment/report`, `POST /orders/:id/payment/verify`, `POST /orders/:id/usdt/confirm`, `POST /orders/:id/complete`, `POST /orders/:id/cancel`
-- `POST /files/upload`, `GET /files/:id`, `GET /files/:id/download`, `DELETE /files/:id`
-- `GET /requisites`, `GET /requisites/banks`, `POST /requisites`, `PATCH /requisites/:id`
-- `GET /wallets`, `GET /wallets/summary`, `GET /ledger/transactions`, `GET /ledger/transactions/:id`
-- `GET /disputes`, `GET /disputes/:id`, `POST /disputes`, `POST /disputes/:id/messages`, `POST /disputes/:id/resolve`
-- `GET /analytics/summary`, `GET /analytics/volume`, `GET /analytics/orders`, `GET /analytics/sla`
-- `GET /notifications`, `POST /notifications/:id/read`, `POST /notifications/read-all`
-- `GET /preferences`, `PATCH /preferences`, `POST /preferences/filters`, `DELETE /preferences/filters/:id`
-- `GET /simulator/status`, `PATCH /simulator/configuration`, `POST /simulator/start`, `POST /simulator/stop`, `POST /simulator/orders`, `POST /simulator/scenarios`
+API — набор адресов, по которым сайт просит сервер выполнить действие. Например, `GET` получает информацию, `POST` создаёт или запускает действие, `PATCH` меняет часть записи, `DELETE` удаляет или архивирует её в зависимости от метода. Базовый путь — `/api/v1`. Локально: `http://localhost:3001/api/v1`; на сайте путь добавляется к домену, например `https://sheets.razevpn.com/api/v1/health`.
+
+API работает с JSON, проверяет входные данные и права, обращается к PostgreSQL, выполняет нужные вычисления и возвращает ответ. Тело запроса и ответа зависит от метода. Денежные значения нередко возвращаются строками, чтобы сохранить точность: например `"125.0000"`, а не обязательно числом JSON.
+
+## Как проверить работу
+
+```bash
+curl https://sheets.razevpn.com/api/v1/health
+```
+
+Успешный ответ содержит `status: "ok"`, `database: "connected"`, `sandboxMode` и время. Проверка выполняет запрос к базе, но не гарантирует, что каждая функция системы работает. В процессе разработки документация Swagger находится на `http://localhost:3001/docs`: в ней видны маршруты, хотя схемы некоторых тел запросов могут быть неполными. На рабочем домене доступность `/docs` зависит от настроек сервера.
+
+## Вход и токен
+
+1. `GET /employees` возвращает доступные профили для выбора. У каждого есть идентификатор `id`.
+2. `POST /employees/select` принимает JSON с `employeeId` и паролем. Для первоначальной установки пароля предусмотрено поле `newPassword`.
+3. Полученный при входе токен используется в заголовке `x-session-token` следующих защищённых запросов. В браузере токен хранится в localStorage; на сервере хранится его хеш. Относитесь к токену как к паролю.
+4. `POST /employees/logout` отзывает сессию. При истечении срока, отзыве или отключении сотрудника сервер требует войти снова.
+
+Пример входа в PowerShell, используя отдельный тестовый профиль:
+
+```powershell
+$base = 'http://localhost:3001/api/v1'
+$login = @{ employeeId = 'UUID-СОТРУДНИКА'; password = 'ВАШ-ПАРОЛЬ' } | ConvertTo-Json
+$session = Invoke-RestMethod -Method Post -Uri "$base/employees/select" -ContentType 'application/json' -Body $login
+```
+
+Ответ содержит поле `sessionToken`. Для запроса с полученным токеном:
+
+```powershell
+$headers = @{ 'x-session-token' = $session.sessionToken }
+Invoke-RestMethod -Uri "$base/shifts/current" -Headers $headers
+```
+
+Не вставляйте настоящие пароли и токены в документацию, репозиторий или скриншоты. `401` обычно означает отсутствие или недействительность сессии, `403` — недостаточно прав, `400` — неверные данные, `404` — запись или адрес не найдены, `409` — конфликт состояния. Сообщение ответа помогает определить конкретную причину.
+
+## Основные адреса
+
+Все пути ниже указаны после `/api/v1`. Наличие метода не означает, что он доступен всем: сервер проверяет роль, владельца, состояние заявки и смены.
+
+| Группа | Методы | Назначение |
+| --- | --- | --- |
+| Состояние | `GET /health` | Проверка API и соединения с БД. |
+| Сотрудники | `GET /employees`, `GET /employees/all`, `POST /employees`, `PATCH /employees/:id`, `DELETE /employees/:id` | Выбор, список и управление сотрудниками; удаление в реализации архивирует профиль. |
+| Вход | `POST /employees/select`, `/employees/logout`, `/employees/change-password`, `/employees/:id/password` | Вход, выход и смена паролей. |
+| Смена | `GET /shifts/current`, `/shifts/post-shift-deadline`, `/shifts/active`; `POST /shifts/start` | Текущая и активные смены, начало и срок доступа после завершения. |
+| Завершение | `GET /shifts/:id/finish-check`; `POST /shifts/:id/finish` | Проверка условий и завершение смены. |
+| Отчёты | `GET /shifts/history`, `/shifts/admin-reports`, `/shifts/admin-reports/:id`, `/shifts/:id/statistics` | История и данные отчётов; предусмотрены фильтры и постраничная выдача. |
+| Заявки | `GET /sheet-orders`, `/sheet-orders/:id`; `POST /sheet-orders`; `PATCH` и `DELETE /sheet-orders/:id` | Просмотр и работа с заявками. В списке поддерживаются `search`, `page`, `pageSize`, `shiftId`, `employeeId`, `statusId` и другие фильтры. |
+| Телефоны | `POST /sheet-orders/:id/phones`; `PATCH` и `DELETE /sheet-orders/:id/phones/:phoneId` | Контакты и реквизиты внутри заявки. |
+| Платежи | `POST /sheet-orders/:id/payments`; `PATCH` и `DELETE /sheet-orders/:id/payments/:paymentId` | Чеки и платежи, после изменений выполняется пересчёт заявки. |
+| Передачи | `GET /sheet-orders/handovers`, `/sheet-orders/handovers/report`; `POST /sheet-orders/:id/handover`, `/handover/assign`, `/handover/claim` | Очередь, отчёт, передача, назначение и получение. |
+| Потеряшки | `GET /sheet-orders/lost-payments`, `/sheet-orders/lost-payments/history`; `PATCH /sheet-orders/lost-payments/:paymentId`; `POST /sheet-orders/lost-payments/:paymentId/success` | Список, история, изменение и закрытие потеряшки. |
+| Обновления | `GET /sheet-orders/events` | Поток событий SSE для обновления данных в открытом интерфейсе. |
+| Справочники | `GET /dictionaries`; `POST`, `PATCH`, `DELETE` для `/dictionaries/categories`, `/statuses`, `/sources`, `/accounts`, `/banks`, `/merchants` с `/:id` для изменения или удаления. | Категории, статусы, источники, аккаунты, банки и площадки. `merchants` — техническое название площадок. |
+| Настройки | `GET` и `PATCH /preferences`; `GET` и `PATCH /preferences/system` | Личные и общие настройки. |
+| Аналитика и журнал | `GET /analytics/dashboard`, `GET /audit` | Сводные показатели и история действий для разрешённых ролей. |
+
+Параметры, схемы тел и ограничения проверяются в контроллерах и Zod-схемах: [модуль заявок](../apps/api/src/modules/sheet-orders/sheet-orders.module.ts), [смен](../apps/api/src/modules/shifts/shifts.module.ts), [сотрудников](../apps/api/src/modules/employees/employees.module.ts) и [справочников](../apps/api/src/modules/dictionaries/dictionaries.module.ts). Заменяйте `:id` реальным UUID, а не номером строки таблицы.
+
+## Откуда берутся данные на экране
+
+После открытия страницы браузер отправляет запрос, например `GET /sheet-orders`. Сервер по токену определяет сотрудника, проверяет условия доступа и фильтры, через Prisma запрашивает нужные записи и возвращает результат. При добавлении платежа сервер сохраняет платёж и пересчитывает итоги заявки. Интерфейс обновляет данные по ответам и событиям. Excel-отчёт формируется приложением из данных системы; исходный Excel не является работающей базой данных.

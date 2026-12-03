@@ -1,12 +1,59 @@
-# Database Schema & Constraints
+# База данных: что хранится и как смотреть
 
-PostgreSQL 17 is the single source of truth via Prisma ORM (`apps/api/prisma/schema.prisma`) and SQL migrations (`apps/api/prisma/migrations/0001_init/migration.sql`).
+[На главную](../README.md) · [Общий гайд](guide.md) · [API](api.md)
 
-Key invariants enforced at the database level:
-- **UUIDs** for all internal primary keys and human-readable `public_id` (`ORD-...`) for orders.
-- **Partial Unique Indexes**:
-  - `shifts_one_active_per_employee_uidx`: guarantees at most one active (`WORKING` or `ON_BREAK`) shift per employee.
-  - `shift_breaks_one_open_per_shift_uidx`: guarantees at most one open break (`ended_at IS NULL`) per shift.
-- **Unique Constraints**: `(source, external_id)` on `orders`, `idempotency_key` on `ledger_transactions`, `order_id` on `balance_reservations`.
-- **Check Constraints**: positive order amounts & exchange rates, positive reservation amounts, non-negative requisite limits (`max_amount >= min_amount`).
-- **Monetary Precision**: `DECIMAL(18, 2)` for RUB/USDT amounts, `DECIMAL(18, 4)` for exchange rates, `TIMESTAMPTZ(6)` for all timestamps in UTC.
+## Простыми словами
+
+PostgreSQL — место хранения данных приложения. База состоит из таблиц, таблица — из записей, запись — из полей. Например, одна запись `order_banks` — один банк. Поле `id` — уникальный идентификатор; `name` — название; `is_active` — включён ли он; `sort_order` — порядок в списке; `created_at` — дата создания. В Prisma Studio названия полей могут быть в формате `isActive`, хотя в PostgreSQL поле называется `is_active`: соответствие задано в схеме через `@map`.
+
+**Prisma** — инструмент между кодом API и PostgreSQL. Prisma Client формирует запросы, `schema.prisma` описывает модели, а миграции описывают изменения структуры. **Prisma Studio** — отдельная визуальная программа для просмотра и редактирования базы; она не сама база и не нужна посетителю сайта.
+
+На сервере проекта используется PostgreSQL на том же сервере, база `sheets_prod`, учётная запись приложения `sheets_app`; настройки подключения API находятся в `/opt/tablitsa-vhoda/.env`. Точные пути к файлам PostgreSQL зависят от установленного экземпляра: их можно проверить через `SHOW data_directory;` в `psql`. Не выкладывайте реальные пароли, резервные копии или данные клиентов в GitHub.
+
+## Таблицы
+
+| Модель в Prisma Studio | Таблица PostgreSQL | Что хранит |
+| --- | --- | --- |
+| `Employee` | `employees` | Имя, роль, активность и хеш пароля сотрудника. |
+| `Session` | `sessions` | Хеш токена входа, владелец, срок и отзыв сессии. |
+| `Shift` | `shifts` | Сотрудник, период смены, начало, завершение и состояние. |
+| `ShiftBreak` | `shift_breaks` | Старые данные о перерывах; наличие таблицы не означает, что перерывы доступны в интерфейсе. |
+| `ShiftReportSnapshot` | `shift_report_snapshots` | Сохранённые итог и подробности отчёта о смене в JSON. |
+| `UserPreference` | `user_preferences` | Индивидуальные настройки темы, часового пояса, таблицы и интерфейса. |
+| `SystemSettings` | `system_settings` | Общие настройки точности, часового пояса и курсов по умолчанию. |
+| `AuditLog` | `audit_logs` | Кто и что менял, связанные записи, данные до и после, время и ID запроса — для тех действий, где предусмотрена запись аудита. |
+| `OrderCategory` | `order_categories` | Категории заявок, цвет и процент прибыли, если задан. |
+| `OrderStatusConfig` | `order_status_configs` | Настраиваемые статусы заявок, их цвет и порядок. |
+| `OrderSourceConfig` | `order_source_configs` | Источники и процент личной прибыли. |
+| `OrderAccountConfig` | `order_accounts` | Аккаунты для выбора в заявке. |
+| `OrderBankConfig` | `order_banks` | Банки для заявок, телефонов и платежей. |
+| `OrderMerchantConfig` | `order_merchants` | Площадки, курсы по умолчанию и коэффициенты, в том числе по периодам смены. `Merchant` в техническом имени здесь означает площадку; не следует удалять эту таблицу только из-за названия. |
+| `SheetOrder` | `sheet_orders` | Заявки: сотрудник, смена, контакты, суммы, курс, статус, рассчитанные итоги и данные передачи. |
+| `SheetOrderPhone` | `sheet_order_phones` | Дополнительные телефоны, ФИО, банк, реквизит и комментарий заявки. |
+| `SheetPayment` | `sheet_payments` | Платежи заявки: рубли, USDT, курс, площадка, коэффициент, статус и комментарий. |
+| `LostPaymentClosure` | `lost_payment_closures` | История закрытия потеряшек: кто, когда, какой платёж и с каким комментарием закрыл. |
+
+Точные поля, типы, индексы и связи — в [схеме Prisma](../apps/api/prisma/schema.prisma). Суффикс `Id` обычно связывает запись с другой записью: например, `SheetPayment.sheetOrderId` указывает на заявку. У одной заявки может быть несколько платежей и телефонов. В части записей сохраняются также название и применённый коэффициент, чтобы учитывать контекст операции; конкретное поведение при изменении справочника определяется API.
+
+## Где смотреть
+
+Для локальной копии базы: настройте локальный `.env`, выполните `npm install`, `npm run db:generate`, затем `npm run db:studio`. Адрес Studio будет показан в терминале. Проверьте, к какой базе указывает `DATABASE_URL`, **до** открытия. Studio позволяет менять записи, поэтому сначала изучайте данные, не нажимая сохранение. Серверную базу удобнее исследовать через защищённое подключение администратора и копию базы, а не открывать Studio в интернет.
+
+Примеры команд `psql` после подключения к нужной базе:
+
+```sql
+SELECT current_database(), current_user;
+SHOW data_directory;
+\dt
+SELECT id, name, is_active, sort_order FROM order_banks ORDER BY sort_order;
+SELECT id, display_name, role, is_active FROM employees ORDER BY display_name;
+SELECT order_number, rub_amount, rate, usdt_amount, profit_usdt FROM sheet_orders ORDER BY created_at DESC LIMIT 20;
+```
+
+SQL в этих примерах только читает данные. Реальные записи могут содержать персональные данные: ограничивайте доступ. Не меняйте суммы, статусы и связанные записи вручную: прямой SQL или Studio обходят проверки API, пересчёт, аудит и правила смен.
+
+## Копии и изменения структуры
+
+Перед обслуживанием создайте резервную копию штатными средствами PostgreSQL, сохраните её вне сервера и проверьте восстановление **в отдельную тестовую базу**. Например, администратор с подходящими правами может выполнить на сервере `pg_dump -Fc -f sheets_prod.dump sheets_prod` и проверить архив через `pg_restore -l sheets_prod.dump`; команды запускаются под учётной записью с доступом к базе. Не публикуйте архив. Наличие команды не означает, что автоматические резервные копии уже настроены.
+
+При обновлении сначала проверяют совместимость миграций и создают резервную копию. `npm run db:migrate` применяет существующие миграции; не запускайте сброс базы или seed на рабочей системе без отдельного понимания последствий. Для просмотра состояния служб на Linux можно использовать `systemctl status sheets-api sheets-web`, а журнал API — `journalctl -u sheets-api -n 100 --no-pager`.
