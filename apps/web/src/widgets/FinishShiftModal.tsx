@@ -46,12 +46,10 @@ export function FinishShiftModal({
   const [serverError, setServerError] = useState<string | null>(null);
   const [finishedReport, setFinishedReport] = useState<ShiftSummaryDto | null>(null);
   const [exportingReport, setExportingReport] = useState(false);
-  const [finishAttempts, setFinishAttempts] = useState(0);
   const attemptsRef = useRef(0);
 
   useEffect(() => {
     attemptsRef.current = 0;
-    setFinishAttempts(0);
     setServerError(null);
   }, [open, shift?.id]);
 
@@ -81,7 +79,6 @@ export function FinishShiftModal({
       const msg = err instanceof ApiError ? err.message : 'Не удалось завершить смену';
       setServerError(msg);
       attemptsRef.current = 0;
-      setFinishAttempts(0);
       void refetch();
       pushToast({ title: 'Завершение смены заблокировано', description: msg, variant: 'danger' });
     },
@@ -225,9 +222,6 @@ export function FinishShiftModal({
                   <div className="mt-1 text-[11px] text-amber-200/80">
                     Завершите работу по этим заявкам (переведите статус в «Релиз») или оформите передачу через карточку заявки.
                   </div>
-                  <div className="mt-1 text-[11px] text-amber-200/80">
-                    Если нужно уйти сейчас, нажмите «Завершить смену» 7 раз. Заявки останутся незакрытыми в этой смене; тимлид или администратор сможет назначить их на передачу.
-                  </div>
                 </div>
               </div>
 
@@ -287,13 +281,11 @@ export function FinishShiftModal({
               }
               const nextAttempt = attemptsRef.current + 1;
               attemptsRef.current = nextAttempt;
-              setFinishAttempts(nextAttempt);
               if (nextAttempt >= 7) finishMut.mutate(true);
             }}
           >
             <Power className="h-3.5 w-3.5" />
             Завершить смену
-            {blocking.length > 0 && ` (${Math.min(finishAttempts, 7)}/7)`}
           </Button>
         </div>
       </div>
