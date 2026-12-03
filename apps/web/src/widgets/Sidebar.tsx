@@ -133,6 +133,7 @@ export function Sidebar() {
               items: [
                 { to: '/', label: 'Обзор', icon: LayoutDashboard },
                 { to: '/sheet', label: 'Таблица заявок', icon: Table2 },
+                { to: '/team-sheet', label: 'Заявки сотрудников', icon: Users },
                 { to: '/handovers', label: 'Передачки', icon: ArrowRightLeft, badge: handoversCount },
                 { to: '/lost-payments', label: 'Потеряшки', icon: AlertTriangle, badge: lostCount, accentRed: true },
                 { to: '/employees', label: 'Сотрудники', icon: Users },

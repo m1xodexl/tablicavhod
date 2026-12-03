@@ -8,6 +8,7 @@ import { Input, Modal } from '../shared/ui/primitives';
 const QUICK_ROUTES = [
   { label: 'Обзор', path: '/' },
   { label: 'Таблица заявок', path: '/sheet' },
+  { label: 'Заявки сотрудников', path: '/team-sheet' },
   { label: 'Передачки', path: '/handovers' },
   { label: 'Потеряшки', path: '/lost-payments' },
   { label: 'Финансы', path: '/finance' },
@@ -37,6 +38,7 @@ export function CommandPalette() {
   }, [open, setOpen]);
 
   const filteredRoutes = QUICK_ROUTES.filter((route) =>
+    (route.path !== '/team-sheet' || role === EmployeeRole.TEAM_LEAD) &&
     (role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN || !['/shift-reports', '/audit'].includes(route.path)) &&
     route.label.toLowerCase().includes(query.trim().toLowerCase()),
   );

@@ -709,6 +709,7 @@ export class SheetOrdersService {
       onlyLost?: string;
       shiftPeriod?: string;
       dailyDate?: string;
+      excludeSelf?: string;
     },
   ) {
     const where: any = {};
@@ -717,6 +718,8 @@ export class SheetOrdersService {
       where.employeeId = auth.employeeId;
     } else if (query.employeeId) {
       where.employeeId = query.employeeId;
+    } else if (auth.role === EmployeeRole.TEAM_LEAD && query.excludeSelf === 'true') {
+      where.employeeId = { not: auth.employeeId };
     }
 
     let noActiveShift = false;
@@ -2195,6 +2198,7 @@ export class SheetOrdersController {
     @Query('onlyLost') onlyLost?: string,
     @Query('shiftPeriod') shiftPeriod?: string,
     @Query('dailyDate') dailyDate?: string,
+    @Query('excludeSelf') excludeSelf?: string,
   ) {
     return this.service.list(auth, {
       shiftId,
@@ -2211,6 +2215,7 @@ export class SheetOrdersController {
       onlyLost,
       shiftPeriod,
       dailyDate,
+      excludeSelf,
     });
   }
 

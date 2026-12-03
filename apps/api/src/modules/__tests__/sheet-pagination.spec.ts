@@ -2,6 +2,25 @@ import { describe, expect, it, vi } from 'vitest';
 import { SheetOrdersService } from '../sheet-orders/sheet-orders.module';
 
 describe('Постраничная загрузка заявок', () => {
+  it('отделяет заявки тимлида от заявок команды, сохраняя фильтрацию сотрудника', async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const prisma = {
+      sheetOrder: { findMany, count: vi.fn().mockResolvedValue(0) },
+      orderMerchantConfig: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const service = new SheetOrdersService(prisma as any, { log: vi.fn() } as any);
+    const lead = { employeeId: 'lead', role: 'TEAM_LEAD' } as any;
+
+    await service.list(lead, { shiftId: 'all', page: '1', excludeSelf: 'true' });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { employeeId: { not: 'lead' } } }));
+
+    await service.list(lead, { shiftId: 'all', page: '1', excludeSelf: 'true', employeeId: 'employee' });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { employeeId: 'employee' } }));
+
+    await service.list({ employeeId: 'employee', role: 'EMPLOYEE' } as any, { shiftId: 'all', page: '1', excludeSelf: 'true', employeeId: 'lead' });
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { employeeId: 'employee' } }));
+  });
+
   it('ограничивает подробные строки, сохраняя отдельный полный расчёт итогов', async () => {
     const summaryOrder = {
       rubAmount: '1000.00', remainingRub: '0.00', rate: '100.0000',

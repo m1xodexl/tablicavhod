@@ -432,12 +432,13 @@ function InlineNewPaymentRow({
   );
 }
 
-export function SheetWorkspacePage({ shift }: { shift: ShiftDto | null }) {
+export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = false }: { shift: ShiftDto | null; ownOrders?: boolean; teamOrders?: boolean }) {
   const [exportingReport, setExportingReport] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const role = useWorkspaceStore((s) => s.employeeRole) ?? EmployeeRole.EMPLOYEE;
   const employeeName = useWorkspaceStore((s) => s.employeeName) ?? 'Сотрудник';
+  const currentEmployeeId = useWorkspaceStore((s) => s.employeeId);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
   const syncConnected = useWorkspaceStore((s) => s.syncConnected);
   const isManager = (role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN) || role === EmployeeRole.TEAM_LEAD;
@@ -549,7 +550,9 @@ export function SheetWorkspacePage({ shift }: { shift: ShiftDto | null }) {
   if (sourceId) params.set('sourceId', sourceId);
   if (statusId) params.set('statusId', statusId);
   if (accountId) params.set('accountId', accountId);
-  if (isManager && employeeId) params.set('employeeId', employeeId);
+  if (ownOrders && currentEmployeeId) params.set('employeeId', currentEmployeeId);
+  else if (isManager && employeeId) params.set('employeeId', employeeId);
+  if (teamOrders) params.set('excludeSelf', 'true');
   if (onlyLost) params.set('onlyLost', 'true');
   const listParams = new URLSearchParams(params);
   listParams.set('page', String(page));
@@ -562,8 +565,9 @@ export function SheetWorkspacePage({ shift }: { shift: ShiftDto | null }) {
   const handoversBadgeCount = handoversBadgeData?.totalCount ?? 0;
 
   const { data: sheetData, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['sheet-orders', shiftScope, debouncedSearch, sourceId, statusId, accountId, employeeId, onlyLost, page],
+    queryKey: ['sheet-orders', shiftScope, debouncedSearch, sourceId, statusId, accountId, employeeId, currentEmployeeId, ownOrders, teamOrders, onlyLost, page],
     queryFn: () => api.get<SheetOrdersResponse>(`/sheet-orders?${listParams.toString()}`),
+    enabled: !ownOrders || Boolean(currentEmployeeId),
   });
 
   const { data: selectedOrderDetail } = useQuery({
@@ -811,7 +815,7 @@ export function SheetWorkspacePage({ shift }: { shift: ShiftDto | null }) {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center">
+          {!teamOrders && <div className="flex shrink-0 items-center">
             <Button
               variant="primary"
               disabled={isReadOnlyShift || createOrderMut.isPending}
@@ -823,7 +827,7 @@ export function SheetWorkspacePage({ shift }: { shift: ShiftDto | null }) {
               Новая заявка
             </Button>
 
-          </div>
+          </div>}
         </div>
 
         {/* Панель фильтров и экспорта */}
@@ -1057,25 +1061,25 @@ export function SheetWorkspacePage({ shift }: { shift: ShiftDto | null }) {
 
             {isManager && (
               <>
-                <select
+                {!ownOrders && <select
                   value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
+                  onChange={(e) => { setEmployeeId(e.target.value); if (teamOrders && !e.target.value) setShiftScope('all'); }}
                   className="h-[30px] rounded-[6px] border border-border bg-surface px-2 text-[12px] text-text-primary"
                 >
                   <option value="">Все сотрудники</option>
-                  {(employees ?? []).map((emp) => (
+                  {(employees ?? []).filter((emp) => !teamOrders || emp.id !== currentEmployeeId).map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.displayName}
                     </option>
                   ))}
-                </select>
+                </select>}
                 <select
                   value={shiftScope}
                   onChange={(e) => setShiftScope(e.target.value as 'current' | 'all')}
                   className="h-[30px] rounded-[6px] border border-border bg-surface px-2 text-[12px] text-text-primary"
                 >
                   <option value="all">Все смены</option>
-                  <option value="current">Текущая смена</option>
+                  {(!teamOrders || employeeId) && <option value="current">Текущая смена</option>}
                 </select>
               </>
             )}

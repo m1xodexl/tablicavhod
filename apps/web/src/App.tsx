@@ -172,6 +172,7 @@ function WorkspaceShell() {
   const pageTitles: Record<string, string> = {
     '/': isEmployee ? 'Моя смена — Таблица заявок' : 'Обзор',
     '/sheet': 'Таблица заявок',
+    '/team-sheet': 'Заявки сотрудников',
     '/lost-payments': 'Потеряшки',
     '/handovers': 'Передачки',
     '/dictionaries': 'Справочники и проценты',
@@ -245,7 +246,10 @@ function WorkspaceShell() {
           {/* Management routes (blocked for Employee) */}
           {!isEmployee && (
             <>
-              <Route path="/sheet" element={<SheetWorkspacePage shift={shift} />} />
+              <Route path="/sheet" element={<SheetWorkspacePage key="sheet" shift={shift} ownOrders={role === EmployeeRole.TEAM_LEAD} />} />
+              {role === EmployeeRole.TEAM_LEAD && (
+                <Route path="/team-sheet" element={<SheetWorkspacePage key="team-sheet" shift={shift} teamOrders />} />
+              )}
               <Route path="/dictionaries" element={<DictionariesPage />} />
               <Route path="/finance" element={<FinanceAnalyticsPage />} />
               <Route path="/employees" element={<EmployeesPage />} />
