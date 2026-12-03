@@ -81,7 +81,7 @@ export function EmployeeSelectPage() {
       <div className="w-full max-w-[640px] rounded-[8px] border border-border bg-surface">
         <div className="border-b border-border px-6 py-4 flex items-center justify-between">
           <div>
-            <h1 className="text-[16px] font-semibold text-text-primary">Processing Workspace</h1>
+            <h1 className="text-[16px] font-semibold text-text-primary">Таблица Входа</h1>
             <p className="mt-0.5 text-[12px] text-text-secondary">
               Внутренний терминал финансового учёта (IN: закупка USDT за RUB)
             </p>

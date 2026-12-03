@@ -1,8 +1,8 @@
 {
-  "name": "processing-workspace",
+  "name": "tablitsa-vhoda",
   "version": "1.0.0",
   "private": true,
-  "description": "P2P Processing Workspace (IN: USDT/RUB) — local sandbox MVP",
+  "description": "Таблица Входа — локальная система учёта заявок",
   "workspaces": [
     "apps/*",
     "packages/*"

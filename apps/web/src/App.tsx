@@ -182,7 +182,7 @@ function WorkspaceShell() {
     '/settings': 'Настройки и ставки',
   };
 
-  const title = pageTitles[location.pathname] ?? 'Processing Workspace';
+  const title = pageTitles[location.pathname] ?? 'Таблица Входа';
 
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-bg text-text-primary">

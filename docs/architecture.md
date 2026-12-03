@@ -1,6 +1,6 @@
 # Architecture
 
-Processing Workspace is organized as an npm workspaces monorepo:
+Таблица Входа is organized as an npm workspaces monorepo:
 
 - `packages/shared`: Shared TypeScript domain types, enums, order state machine, Zod request/query schemas, integer-cent monetary math (`money.ts`), and formatting utilities (`format.ts`).
 - `apps/api`: NestJS modular monolith exposing `/api/v1/*`, Swagger UI at `/docs`, and Socket.IO WebSocket gateway at `/ws`.

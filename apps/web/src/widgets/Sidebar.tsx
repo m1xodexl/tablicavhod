@@ -189,7 +189,7 @@ export function Sidebar() {
         <div className="h-[48px] px-3 flex items-center justify-between border-b border-border">
           {!collapsed && (
             <span className="text-[13px] font-semibold tracking-tight text-text-primary truncate">
-              Processing Workspace
+              Таблица Входа
             </span>
           )}
           <button

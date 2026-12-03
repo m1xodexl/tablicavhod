@@ -24,7 +24,7 @@ async function bootstrap() {
   });
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Processing Workspace API')
+    .setTitle('Таблица Входа API')
     .setDescription('Internal Financial Accounting Terminal API (IN: USDT/RUB)')
     .setVersion('2.0')
     .addApiKey({ type: 'apiKey', name: 'x-session-token', in: 'header' }, 'session-token')
