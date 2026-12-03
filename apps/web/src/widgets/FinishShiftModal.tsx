@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Download, Power, RotateCcw, X } from 'lucide-react';
@@ -46,6 +46,14 @@ export function FinishShiftModal({
   const [serverError, setServerError] = useState<string | null>(null);
   const [finishedReport, setFinishedReport] = useState<ShiftSummaryDto | null>(null);
   const [exportingReport, setExportingReport] = useState(false);
+  const [finishAttempts, setFinishAttempts] = useState(0);
+  const attemptsRef = useRef(0);
+
+  useEffect(() => {
+    attemptsRef.current = 0;
+    setFinishAttempts(0);
+    setServerError(null);
+  }, [open, shift?.id]);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['shifts', 'finish-check', shift?.id],
@@ -55,7 +63,7 @@ export function FinishShiftModal({
   });
 
   const finishMut = useMutation({
-    mutationFn: () => api.post<ShiftSummaryDto>(`/shifts/${shift!.id}/finish`),
+    mutationFn: (force: boolean) => api.post<ShiftSummaryDto>(`/shifts/${shift!.id}/finish`, { force }),
     onSuccess: (report) => {
       setServerError(null);
       queryClient.setQueryData(['shifts', 'current'], null);
@@ -72,6 +80,8 @@ export function FinishShiftModal({
     onError: (err: unknown) => {
       const msg = err instanceof ApiError ? err.message : 'Не удалось завершить смену';
       setServerError(msg);
+      attemptsRef.current = 0;
+      setFinishAttempts(0);
       void refetch();
       pushToast({ title: 'Завершение смены заблокировано', description: msg, variant: 'danger' });
     },
@@ -210,10 +220,13 @@ export function FinishShiftModal({
                 <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold">
-                    Нельзя завершить смену: остались заявки со статусом «Нерелиз» ({blocking.length} шт.)
+                    Остались заявки со статусом «Нерелиз» ({blocking.length} шт.)
                   </div>
                   <div className="mt-1 text-[11px] text-amber-200/80">
                     Завершите работу по этим заявкам (переведите статус в «Релиз») или оформите передачу через карточку заявки.
+                  </div>
+                  <div className="mt-1 text-[11px] text-amber-200/80">
+                    Если нужно уйти сейчас, нажмите «Завершить смену» 7 раз. Заявки останутся незакрытыми в этой смене; тимлид или администратор сможет назначить их на передачу.
                   </div>
                 </div>
               </div>
@@ -266,11 +279,21 @@ export function FinishShiftModal({
           <Button
             variant="danger"
             size="sm"
-            disabled={!canFinish || finishMut.isPending}
-            onClick={() => finishMut.mutate()}
+            disabled={isLoading || isError || (!canFinish && blocking.length === 0) || finishMut.isPending}
+            onClick={() => {
+              if (canFinish) {
+                finishMut.mutate(false);
+                return;
+              }
+              const nextAttempt = attemptsRef.current + 1;
+              attemptsRef.current = nextAttempt;
+              setFinishAttempts(nextAttempt);
+              if (nextAttempt >= 7) finishMut.mutate(true);
+            }}
           >
             <Power className="h-3.5 w-3.5" />
             Завершить смену
+            {blocking.length > 0 && ` (${Math.min(finishAttempts, 7)}/7)`}
           </Button>
         </div>
       </div>

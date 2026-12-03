@@ -44,6 +44,8 @@ const startShiftSchema = z
   .optional()
   .default({});
 
+const finishShiftSchema = z.object({ force: z.boolean().optional() }).optional().default({});
+
 function summarizeShiftOrders(orders: Array<{ rubAmount: Prisma.Decimal; usdtAmount: Prisma.Decimal; profitUsdt: Prisma.Decimal }>) {
   const totalRub = sumScaled(orders.map((order) => order.rubAmount.toString()), 2);
   const totalUsdt = sumScaled(orders.map((order) => order.usdtAmount.toString()), 4);
@@ -229,7 +231,7 @@ export class ShiftsService {
     };
   }
 
-  async finishShift(shiftId: string, employeeId: string) {
+  async finishShift(shiftId: string, employeeId: string, force = false) {
     const now = new Date();
     const summary = await this.prisma.$transaction(async (tx) => {
       if (typeof tx.$executeRawUnsafe === 'function') {
@@ -240,7 +242,7 @@ export class ShiftsService {
       if (shift.status === ShiftStatus.FINISHED) throw new ConflictException('Смена уже завершена');
 
       const blockingOrders = await this.findBlockingUnreleasedOrders(tx, shiftId);
-      if (blockingOrders.length > 0) {
+      if (blockingOrders.length > 0 && !force) {
         throw new ConflictException({
           message: `Нельзя завершить смену: остались незакрытые заявки со статусом «Нерелиз» (${blockingOrders.length} шт.). Завершите их или оформите передачу.`,
           blockingOrders,
@@ -261,6 +263,9 @@ export class ShiftsService {
         action: 'SHIFT_FINISHED',
         entityType: 'SHIFT',
         entityId: shiftId,
+        ...(force && blockingOrders.length > 0 ? {
+          newData: { forced: true, blockingOrderIds: blockingOrders.map((order: { id: string }) => order.id) },
+        } : {}),
       });
       const summary = await this.getShiftSummary(shiftId, undefined, tx, true);
       const detail = await this.getAdminReportDetail(shiftId, tx, true);
@@ -710,8 +715,12 @@ export class ShiftsController {
   }
 
   @Post(':id/finish')
-  finish(@Param('id') id: string, @CurrentEmployee() auth: AuthenticatedContext) {
-    return this.shifts.finishShift(id, auth.employeeId);
+  finish(
+    @Param('id') id: string,
+    @CurrentEmployee() auth: AuthenticatedContext,
+    @Body(new ZodValidationPipe(finishShiftSchema)) body: z.infer<typeof finishShiftSchema>,
+  ) {
+    return this.shifts.finishShift(id, auth.employeeId, body.force === true);
   }
 }
 

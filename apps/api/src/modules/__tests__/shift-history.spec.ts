@@ -60,4 +60,27 @@ describe('История смен сотрудника', () => {
     expect(tx.shift.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'FINISHED' }) }));
     expect(snapshotCreate).toHaveBeenCalledWith({ data: { shiftId: 'shift-1', summary: { shiftId: 'shift-1' }, detail: { shift: { shiftId: 'shift-1' } } } });
   });
+
+  it('позволяет принудительно завершить только свою смену с нерелизами, сохранив заявку и запись в журнале', async () => {
+    const blockingOrder = { id: 'order-1', orderNumber: 1, dailyNumber: 1, externalId: null, rubAmount: '1000', remainingRub: '1000', status: { name: 'Нерелиз' } };
+    const audit = { log: vi.fn() };
+    const tx = {
+      shift: { findUnique: vi.fn().mockResolvedValue({ id: 'shift-1', employeeId: 'employee-1', status: 'WORKING' }), update: vi.fn() },
+      sheetOrder: { findMany: vi.fn().mockResolvedValue([blockingOrder]), update: vi.fn() },
+      shiftBreak: { updateMany: vi.fn() },
+      shiftReportSnapshot: { create: vi.fn() },
+    };
+    const service = new ShiftsService({ $transaction: (fn: any) => fn(tx) } as any, audit as any);
+    vi.spyOn(service, 'getShiftSummary').mockResolvedValue({ shiftId: 'shift-1' } as any);
+    vi.spyOn(service, 'getAdminReportDetail').mockResolvedValue({ shift: { shiftId: 'shift-1' } } as any);
+
+    await expect(service.finishShift('shift-1', 'employee-1')).rejects.toThrow('Нельзя завершить смену');
+    await expect(service.finishShift('shift-1', 'another-employee', true)).rejects.toThrow('Смена не найдена');
+    await service.finishShift('shift-1', 'employee-1', true);
+
+    expect(tx.shift.update).toHaveBeenCalledTimes(1);
+    expect(tx.sheetOrder.update).not.toHaveBeenCalled();
+    expect(tx.shiftReportSnapshot.create).toHaveBeenCalledTimes(1);
+    expect(audit.log).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'SHIFT_FINISHED', newData: { forced: true, blockingOrderIds: ['order-1'] } }));
+  });
 });
