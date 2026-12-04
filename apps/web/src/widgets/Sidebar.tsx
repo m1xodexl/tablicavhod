@@ -233,10 +233,10 @@ export function Sidebar() {
                       title={collapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         cn(
-                          'flex items-center gap-2.5 rounded-[6px] px-2 py-1.5 text-[13px] transition-colors',
+                          'flex items-center gap-2.5 rounded-[6px] border-l-2 px-2 py-2 text-[13px] transition-colors',
                           isActive
-                            ? 'bg-elevated text-text-primary font-medium'
-                            : 'text-text-secondary hover:bg-hover hover:text-text-primary',
+                            ? 'border-accent bg-accent/10 text-text-primary font-medium'
+                            : 'border-transparent text-text-secondary hover:bg-hover hover:text-text-primary',
                         )
                       }
                     >
