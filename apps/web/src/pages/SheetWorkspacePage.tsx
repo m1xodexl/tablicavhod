@@ -442,6 +442,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const pushToast = useWorkspaceStore((s) => s.pushToast);
   const syncConnected = useWorkspaceStore((s) => s.syncConnected);
   const isManager = (role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN) || role === EmployeeRole.TEAM_LEAD;
+  const useGlobalNumber = isManager && !ownOrders;
+  const visibleNumber = (order: SheetOrderDto) => useGlobalNumber ? order.orderNumber : order.dailyNumber;
   const isReadOnlyShift = !isManager && !shift;
 
   const [search, setSearch] = useState('');
@@ -597,7 +599,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
       setSelectedOrderId(res.order.id);
-      pushToast({ title: `Создана заявка №${res.order.dailyNumber}`, variant: 'success' });
+      pushToast({ title: `Создана заявка №${visibleNumber(res.order)}`, variant: 'success' });
     },
     onError: (err) => {
       pushToast({
@@ -1120,7 +1122,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           <table className="w-full min-w-[1300px] table-fixed border-collapse text-[11.5px]">
             <thead className="sticky top-0 z-10 bg-elevated/85 border-b border-border text-[10.5px] font-medium text-text-muted">
               <tr>
-                <th className="px-1 py-2 text-center w-[32px]">№</th>
+                <th className="px-1 py-2 text-center w-[32px]" title={useGlobalNumber ? "Сквозной номер заявки" : "Номер заявки в смене"}>№</th>
                 <th className="px-1 py-2 text-left w-[62px]">ID</th>
                 {isManager && <th className="px-1 py-2 text-left w-[74px]">Сотр.</th>}
                 <th className="px-1 py-2 text-left w-[116px]">Аккаунт</th>
@@ -1186,7 +1188,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                           className="hover:text-accent hover:underline"
                           title="Открыть полную карточку заявки"
                         >
-                          {order.dailyNumber}
+                          {visibleNumber(order)}
                         </button>
                       </td>
                       <td className="px-0.5 py-1">
@@ -1288,7 +1290,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               type="button"
                               data-phone-menu="trigger"
                               aria-expanded={openPhonesOrderId === order.id}
-                              aria-label={`Показать все номера и ФИО заявки ${order.dailyNumber}: ${order.phones.length}`}
+                              aria-label={`Показать все номера и ФИО заявки ${visibleNumber(order)}: ${order.phones.length}`}
                               onClick={(event) => {
                                 if (openPhonesOrderId === order.id) {
                                   setOpenPhonesOrderId(null);
@@ -1520,7 +1522,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[11px] font-medium text-text-muted tabular-nums">
-                                Чеки №{order.dailyNumber} · Оплачено: {formatRub(order.paidRub)} · Остаток: {formatRub(order.remainingRub)}
+                                Чеки №{visibleNumber(order)} · Оплачено: {formatRub(order.paidRub)} · Остаток: {formatRub(order.remainingRub)}
                               </span>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {!isReadOnlyShift && !(order.shiftStatus === ShiftStatus.FINISHED && !isManager) && (
@@ -1665,13 +1667,13 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
         <div
           data-phone-menu="panel"
           role="region"
-          aria-label={`Номера и ФИО заявки ${openPhoneOrder.dailyNumber}`}
+          aria-label={`Номера и ФИО заявки ${visibleNumber(openPhoneOrder)}`}
           className="fixed z-[80] w-[320px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[10px] border border-border bg-surface shadow-[0_14px_36px_rgba(0,0,0,0.38)]"
           style={{ top: phoneMenuPosition.top, left: phoneMenuPosition.left }}
         >
           <div className="flex items-center justify-between gap-2 border-b border-border bg-elevated/70 px-3 py-2">
             <div>
-              <div className="text-[12px] font-semibold text-text-primary">Номера и ФИО · заявка №{openPhoneOrder.dailyNumber}</div>
+              <div className="text-[12px] font-semibold text-text-primary">Номера и ФИО · заявка №{visibleNumber(openPhoneOrder)}</div>
               <div className="text-[10px] text-text-muted">Нажмите на номер или ФИО, чтобы скопировать</div>
             </div>
             <button
