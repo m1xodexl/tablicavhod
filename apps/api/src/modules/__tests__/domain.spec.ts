@@ -5,6 +5,13 @@ import { ShiftsService } from '../shifts/shifts.module';
 import { EmployeesService, hashEmployeePassword } from '../employees/employees.module';
 
 describe('Manual Accounting Domain Rules', () => {
+  it('rejects new orders from administrators before accessing the database', async () => {
+    const service = new SheetOrdersService({} as any, {} as any);
+    const auth = { sessionId: 's1', employeeId: 'admin', employeeName: 'Админ', role: EmployeeRole.ADMIN };
+
+    await expect(service.create(auth, { rubAmount: '1000.00' })).rejects.toThrow('Администратор не может создавать заявки');
+  });
+
   it('blocks employee edits to an order without an active shift', async () => {
     const prismaMock = { sheetOrder: { findUnique: vi.fn().mockResolvedValue({ id: 'order-1', employeeId: 'e1', shift: null }) } };
     const service = new SheetOrdersService(prismaMock as any, { log: vi.fn() } as any);

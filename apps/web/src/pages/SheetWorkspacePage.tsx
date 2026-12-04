@@ -817,7 +817,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             </div>
           </div>
 
-          {!teamOrders && <div className="flex shrink-0 items-center">
+          {!teamOrders && role !== EmployeeRole.ADMIN && <div className="flex shrink-0 items-center">
             <Button
               variant="primary"
               disabled={isReadOnlyShift || createOrderMut.isPending}

@@ -875,6 +875,10 @@ export class SheetOrdersService {
   }
 
   async create(auth: AuthenticatedContext, body: z.infer<typeof createSheetOrderSchema>) {
+    if (auth.role === EmployeeRole.ADMIN) {
+      throw new ForbiddenException('Администратор не может создавать заявки');
+    }
+
     const employeeId =
       auth.role === EmployeeRole.EMPLOYEE ? auth.employeeId : (body.employeeId ?? auth.employeeId);
 
