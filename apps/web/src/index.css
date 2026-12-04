@@ -9,3 +9,25 @@ select option {
   background-color: var(--bg-surface, #13141f);
   color: var(--text-primary, #f8fafc);
 }
+
+
+/* Subtle entrance for the shift report preview. */
+@media (prefers-reduced-motion: no-preference) {
+  .report-preview-overlay {
+    animation: report-overlay-in 160ms ease-out;
+  }
+
+  .report-preview-content {
+    animation: report-content-in 180ms ease-out;
+  }
+}
+
+@keyframes report-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes report-content-in {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Download, Eye, FileSpreadsheet, RotateCcw, X } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, RotateCcw, Search, X } from 'lucide-react';
 import {
   AdminShiftReportDetailDto,
   EmployeeDto,
@@ -32,7 +33,15 @@ export function ShiftReportsPage() {
   const [shiftPeriod, setShiftPeriod] = useState<'' | SheetShiftPeriod>('');
   const [page, setPage] = useState(1);
   const [previewShiftId, setPreviewShiftId] = useState<string | null>(null);
+  const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [reportSearch, setReportSearch] = useState('');
+  const [expandedOrders, setExpandedOrders] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setReportSearch('');
+    setExpandedOrders(new Set());
+  }, [previewShiftId]);
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees-list-filter'],
@@ -84,6 +93,24 @@ export function ShiftReportsPage() {
 
   const items = data?.items ?? [];
   const timezone = data?.timezone || 'Europe/Moscow';
+  const searchTerm = reportSearch.trim().toLocaleLowerCase('ru-RU').replace(/^#/, '');
+  const visibleOrders = (previewDetail?.orders ?? []).filter((order) =>
+    !searchTerm || [String(order.dailyNumber), String(order.orderNumber), order.externalId ?? '']
+      .some((value) => value.toLocaleLowerCase('ru-RU').includes(searchTerm)),
+  );
+  const ordersWithPayments = visibleOrders.filter((order) => order.payments.length > 0);
+  const allVisibleExpanded = ordersWithPayments.length > 0 && ordersWithPayments.every((order) => expandedOrders.has(order.id));
+
+  const toggleVisiblePayments = () => {
+    setExpandedOrders((previous) => {
+      const next = new Set(previous);
+      ordersWithPayments.forEach((order) => {
+        if (allVisibleExpanded) next.delete(order.id);
+        else next.add(order.id);
+      });
+      return next;
+    });
+  };
   const hasFilters = Boolean(dateFrom || dateTo || employeeId || shiftPeriod);
 
   const resetFilters = () => {
@@ -240,7 +267,10 @@ export function ShiftReportsPage() {
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => setPreviewShiftId(s.shiftId)}
+                        onClick={(event) => {
+                          previewTriggerRef.current = event.currentTarget;
+                          setPreviewShiftId(s.shiftId);
+                        }}
                       >
                         <Eye className="h-3.5 w-3.5" />
                         Предпросмотр
@@ -273,250 +303,208 @@ export function ShiftReportsPage() {
         </div>
       )}
 
-      {/* Модалка предпросмотра отчёта (только чтение) */}
-      {previewShiftId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
-          <div className="w-full max-w-[960px] max-h-[90vh] flex flex-col rounded-[8px] border border-border bg-surface shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border px-5 py-3.5 bg-elevated/40">
-              <div>
-                <h3 className="text-[15px] font-semibold text-text-primary">
-                  Предпросмотр отчёта смены
-                </h3>
-                {previewDetail && (
-                  <p className="text-[11px] text-text-muted">
-                    {previewDetail.shift.employeeName} ·{' '}
-                    {previewDetail.shift.shiftPeriod
-                      ? SHEET_SHIFT_PERIOD_LABELS[previewDetail.shift.shiftPeriod]
-                      : 'Требует проверки'}{' '}
-                    · Часовой пояс: {previewDetail.shift.timezone || timezone}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {previewDetail && (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={downloadingId === previewDetail.shift.shiftId}
-                    onClick={() => void handleDownload(previewDetail.shift.shiftId)}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    {downloadingId === previewDetail.shift.shiftId ? 'Подготовка отчёта...' : 'Скачать отчёт (.xlsx)'}
-                  </Button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPreviewShiftId(null)}
-                  className="rounded-[4px] p-1.5 text-text-muted hover:bg-hover hover:text-text-primary"
-                  aria-label="Закрыть предпросмотр"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+      <Dialog.Root open={Boolean(previewShiftId)} onOpenChange={(open) => { if (!open) setPreviewShiftId(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="report-preview-overlay fixed inset-0 z-50 bg-black/65" />
+          <Dialog.Content
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              const trigger = previewTriggerRef.current;
+              if (trigger?.isConnected) { event.preventDefault(); trigger.focus(); }
+            }}
+            className="report-preview-content fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-24px)] max-w-[960px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl focus:outline-none"
+          >
+            <div className="shrink-0 border-b border-border bg-elevated px-4 py-3 sm:px-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <Dialog.Title className="text-[15px] font-semibold text-text-primary">Отчёт по смене</Dialog.Title>
+                  {previewDetail && (
+                    <p className="mt-0.5 text-[12px] text-text-secondary">
+                      {previewDetail.shift.employeeName} · {previewDetail.shift.shiftPeriod
+                        ? SHEET_SHIFT_PERIOD_LABELS[previewDetail.shift.shiftPeriod]
+                        : 'Требует проверки'}
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {previewDetail && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={downloadingId === previewDetail.shift.shiftId}
+                      onClick={() => void handleDownload(previewDetail.shift.shiftId)}
+                      aria-label={downloadingId === previewDetail.shift.shiftId ? 'Подготовка отчёта' : 'Скачать отчёт в Excel'}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{downloadingId === previewDetail.shift.shiftId ? 'Подготовка…' : 'Скачать Excel'}</span>
+                      <span className="sm:hidden">{downloadingId === previewDetail.shift.shiftId ? 'Подготовка…' : 'Excel'}</span>
+                    </Button>
+                  )}
+                  <Dialog.Close asChild>
+                    <button type="button" className="rounded-md p-2 text-text-secondary hover:bg-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label="Закрыть предпросмотр">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </Dialog.Close>
+                </div>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-[12px]">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-[12px] sm:p-5">
               {previewLoading ? (
-                <div className="py-12 text-center text-text-muted">Загрузка отчёта...</div>
+                <div className="py-12 text-center text-text-muted" role="status">Загрузка отчёта…</div>
               ) : previewError || !previewDetail ? (
-                <div className="py-8 text-center text-danger">
-                  Не удалось загрузить детали отчёта смены.
-                </div>
+                <div className="py-8 text-center text-danger" role="alert">Не удалось загрузить детали отчёта смены.</div>
               ) : (
                 <>
-                  {/* Предупреждение о неполном расчёте */}
                   {previewDetail.summary.incompleteOrdersCount > 0 && (
-                    <div className="rounded-[6px] border border-amber-500/50 bg-amber-500/15 px-3.5 py-2.5 flex items-center gap-2.5 text-amber-200">
-                      <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
-                      <span>
-                        Расчёт неполон: у{' '}
-                        <strong>{previewDetail.summary.incompleteOrdersCount}</strong> заявок не задана
-                        площадка или коэффициент у одного из платежей — итоговая прибыль не является окончательной.
-                      </span>
+                    <div className="flex items-start gap-2 rounded-lg border border-amber-500 bg-amber-500/10 px-3 py-2.5 text-amber-800 dark:text-amber-200">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                      <span>Расчёт неполон: у <strong>{previewDetail.summary.incompleteOrdersCount}</strong> заявок не задана площадка или коэффициент у одного из платежей. Итоговая прибыль не является окончательной.</span>
                     </div>
                   )}
 
-                  {/* Время смены и основные метрики */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="rounded-[6px] border border-border divide-y divide-border tabular-nums">
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">Сотрудник</span>
-                        <span className="font-medium text-text-primary">{previewDetail.shift.employeeName}</span>
-                      </div>
-                      <div className="px-3 py-2 flex justify-between items-center">
-                        <span className="text-text-muted">Период смены</span>
-                        <ShiftPeriodBadge
-                          shiftPeriod={previewDetail.shift.shiftPeriod}
-                          needsReview={previewDetail.shift.shiftPeriodNeedsReview}
-                          compact
-                        />
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">
-                          Начало ({previewDetail.shift.timezone || timezone})
-                        </span>
-                        <span>
-                          {formatDateTime(
-                            previewDetail.shift.startedAt,
-                            previewDetail.shift.timezone || timezone,
-                            'datetime',
-                          )}
-                        </span>
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">
-                          Завершение ({previewDetail.shift.timezone || timezone})
-                        </span>
-                        <span>
-                          {previewDetail.shift.endedAt
-                            ? formatDateTime(
-                                previewDetail.shift.endedAt,
-                                previewDetail.shift.timezone || timezone,
-                                'datetime',
-                              )
-                            : '—'}
-                        </span>
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">Длительность смены</span>
-                        <span className="font-medium text-text-primary">{formatDurationHuman(previewDetail.shift.durationSeconds)}</span>
-                      </div>
+                  <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-bg tabular-nums sm:grid-cols-4">
+                    <div className="min-w-0 border-b border-r border-border p-3 sm:border-b-0">
+                      <div className="text-[11px] text-text-secondary">Оборот</div>
+                      <div className="mt-1 break-words text-[15px] font-semibold text-text-primary">{formatUsdt(previewDetail.summary.totalTurnoverUsdt)}</div>
+                      <div className="mt-0.5 text-[11px] text-text-muted">{formatRub(previewDetail.summary.closedRub)}</div>
                     </div>
-
-                    <div className="rounded-[6px] border border-border divide-y divide-border tabular-nums">
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">Заявок / Релизов / Платежей</span>
-                        <span className="font-medium text-text-primary">
-                          {previewDetail.summary.ordersCount} / {previewDetail.summary.releasedOrdersCount} /{' '}
-                          {previewDetail.summary.paymentsCount}
-                        </span>
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">Потеряшки</span>
-                        <span className="font-medium text-rose-300">
-                          {previewDetail.summary.lostPaymentsCount} шт. ({formatRub(previewDetail.summary.lostPaymentsRub)})
-                        </span>
-                      </div>
-                      <div className="px-3 py-2">
-                        <div className="font-medium">Закрыто потеряшек: {previewDetail.lostClosures.length}</div>
-                        <div>{formatRub(previewDetail.lostClosures.reduce((a, c) => a + Number(c.rubAmount), 0))} · {formatUsdt(previewDetail.lostClosures.reduce((a, c) => a + Number(c.usdtAmount), 0))}</div>
-                        {previewDetail.lostClosures.map((c) => <div key={c.id} className="text-text-secondary">Заявка #{c.orderNumber} · {formatRub(c.rubAmount)} · {formatUsdt(c.usdtAmount)} · {formatDateTime(c.closedAt, previewDetail.shift.timezone || timezone, 'datetime')}</div>)}
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">Оборот RUB / USDT</span>
-                        <span className="font-medium text-text-primary">
-                          {formatRub(previewDetail.summary.closedRub)} · {formatUsdt(previewDetail.summary.totalTurnoverUsdt)}
-                        </span>
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">Остаток RUB</span>
-                        <span className="text-amber-300 font-medium">
-                          {formatRub(previewDetail.summary.totalRemainingRub)}
-                        </span>
-                      </div>
-                      <div className="px-3 py-2 flex justify-between">
-                        <span className="text-text-muted">
-                          Прибыль USDT / Спред
-                          {previewDetail.summary.incompleteOrdersCount > 0 && ' (неполный расчёт)'}
-                        </span>
-                        <span className="font-semibold text-amber-400">
-                          {formatUsdt(previewDetail.summary.totalProfitUsdt)} · {previewDetail.summary.spreadPercent}%
-                        </span>
-                      </div>
+                    <div className="min-w-0 border-b border-border p-3 sm:border-b-0 sm:border-r">
+                      <div className="text-[11px] text-text-secondary">Прибыль</div>
+                      <div className="mt-1 break-words text-[15px] font-semibold text-amber-800 dark:text-amber-400">{formatUsdt(previewDetail.summary.totalProfitUsdt)}</div>
+                      <div className="mt-0.5 text-[11px] text-text-muted">Спред {previewDetail.summary.spreadPercent}%</div>
+                    </div>
+                    <div className="min-w-0 border-r border-border p-3">
+                      <div className="text-[11px] text-text-secondary">Заявки / релизы</div>
+                      <div className="mt-1 text-[15px] font-semibold text-text-primary">{previewDetail.summary.ordersCount} / {previewDetail.summary.releasedOrdersCount}</div>
+                      <div className="mt-0.5 text-[11px] text-text-muted">Чеков: {previewDetail.summary.paymentsCount}</div>
+                    </div>
+                    <div className="min-w-0 p-3">
+                      <div className="text-[11px] text-text-secondary">Потеряшки</div>
+                      <div className={cn('mt-1 text-[15px] font-semibold', previewDetail.summary.lostPaymentsCount > 0 ? 'text-danger' : 'text-text-primary')}>{previewDetail.summary.lostPaymentsCount}</div>
+                      <div className="mt-0.5 text-[11px] text-text-muted">{formatRub(previewDetail.summary.lostPaymentsRub)}</div>
                     </div>
                   </div>
 
-                  {/* Список заявок и платежей этой смены (только чтение) */}
-                  <div className="space-y-2">
-                    <h4 className="text-[13px] font-semibold text-text-primary">
-                      Заявки и платежи смены ({previewDetail.orders.length})
-                    </h4>
-                    {previewDetail.orders.length === 0 ? (
-                      <div className="rounded-[6px] border border-border p-4 text-center text-text-muted">
-                        Заявок в этой смене нет.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-border rounded-[6px] border border-border">
-                        {previewDetail.orders.map((o) => (
-                          <div key={o.id} className="p-3 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-text-primary">
-                                  №{o.dailyNumber}
-                                </span>
-                                {o.externalId && (
-                                  <span className="font-mono text-[11px] text-accent">{o.externalId}</span>
-                                )}
-                                <span className="rounded border border-border bg-elevated px-1.5 py-0.5 text-[10.5px]">
-                                  {o.statusName ?? '—'}
-                                </span>
-                                {o.hasIncompleteCalculation && (
-                                  <span className="rounded bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.5 text-[10.5px] text-amber-300">
-                                    Неполный расчёт
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-text-secondary flex flex-wrap gap-3">
-                                <span>Курс: {o.rate}</span>
-                                <span>Сумма: {formatRub(o.rubAmount)}</span>
-                                <span>Оплачено: {formatRub(o.paidRub)}</span>
-                                <span>Остаток: {formatRub(o.remainingRub)}</span>
-                                <span className="text-amber-400 font-medium">
-                                  Прибыль: {formatUsdt(o.profitUsdt)}
-                                </span>
-                              </div>
-                            </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <section className="rounded-lg border border-border p-3">
+                      <h4 className="font-semibold text-text-primary">Время смены</h4>
+                      <dl className="mt-2 space-y-1.5 text-text-secondary">
+                        <div className="flex justify-between gap-2"><dt>Начало</dt><dd className="text-right tabular-nums">{formatDateTime(previewDetail.shift.startedAt, previewDetail.shift.timezone || timezone, 'datetime')}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Завершение</dt><dd className="text-right tabular-nums">{previewDetail.shift.endedAt ? formatDateTime(previewDetail.shift.endedAt, previewDetail.shift.timezone || timezone, 'datetime') : '—'}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Длительность</dt><dd className="font-medium text-text-primary">{formatDurationHuman(previewDetail.shift.durationSeconds)}</dd></div>
+                      </dl>
+                      <p className="mt-2 text-[11px] text-text-muted">Часовой пояс: {previewDetail.shift.timezone || timezone}</p>
+                    </section>
+                    <section className="rounded-lg border border-border p-3">
+                      <h4 className="font-semibold text-text-primary">Дополнительно</h4>
+                      <dl className="mt-2 space-y-1.5 text-text-secondary">
+                        <div className="flex justify-between gap-2"><dt>Остаток</dt><dd className="text-right tabular-nums">{formatRub(previewDetail.summary.totalRemainingRub)}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Закрыто потеряшек</dt><dd className="text-right tabular-nums">{previewDetail.lostClosures.length}</dd></div>
+                        <div className="flex justify-between gap-2"><dt>Сумма закрытых</dt><dd className="text-right tabular-nums">{formatRub(previewDetail.lostClosures.reduce((sum, closure) => sum + Number(closure.rubAmount), 0))} · {formatUsdt(previewDetail.lostClosures.reduce((sum, closure) => sum + Number(closure.usdtAmount), 0))}</dd></div>
+                      </dl>
+                      {previewDetail.lostClosures.length > 0 && (
+                        <ul className="mt-2 space-y-1 border-t border-border pt-2 text-[11px] text-text-secondary">
+                          {previewDetail.lostClosures.map((closure) => (
+                            <li key={closure.id}>Заявка #{closure.orderNumber} · {formatRub(closure.rubAmount)} · {formatUsdt(closure.usdtAmount)} · {formatDateTime(closure.closedAt, previewDetail.shift.timezone || timezone, 'datetime')}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  </div>
 
-                            {o.payments.length > 0 && (
-                              <div className="pl-3 space-y-1">
-                                {o.payments.map((p, idx) => {
-                                  const isLost = p.status === SheetPaymentStatus.LOST;
-                                  return (
-                                    <div
-                                      key={p.id}
-                                      className={cn(
-                                        'flex flex-wrap items-center justify-between gap-2 rounded border px-2.5 py-1 text-[11px] tabular-nums',
-                                        isLost
-                                          ? 'border-rose-500/60 bg-rose-600/20 text-rose-100'
-                                          : 'border-border bg-bg text-text-secondary',
-                                      )}
-                                    >
-                                      <div className="flex items-center gap-2">
-                                        <span>#{idx + 1}</span>
-                                        <span className="font-medium text-text-primary">{formatRub(p.rubAmount)}</span>
-                                        <span className="text-sky-400">{formatUsdt(p.usdtAmount)}</span>
-                                        <span>
-                                          {p.merchantName && p.coefficient !== null
-                                            ? `${p.merchantName} ×${Number(p.coefficient)}`
-                                            : 'Нет площадки (расчёт неполон)'}
-                                        </span>
-                                      </div>
-                                      <span
-                                        className={cn(
-                                          'rounded px-1.5 py-0.5 text-[10px] font-semibold',
-                                          isLost
-                                            ? 'bg-rose-600 text-white'
-                                            : 'bg-elevated text-text-secondary',
-                                        )}
-                                      >
-                                        {isLost ? 'Потеряшка' : 'Проведён'}
-                                      </span>
-                                    </div>
-                                  );
-                                })}
+                  <section className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-[13px] font-semibold text-text-primary">Заявки и платежи смены ({previewDetail.orders.length})</h4>
+                      <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                        <div className="relative min-w-[180px] flex-1 sm:w-[220px] sm:flex-none">
+                          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+                          <Input value={reportSearch} onChange={(event) => setReportSearch(event.target.value)} aria-label="Поиск по номеру или ID заявки" placeholder="Номер или ID заявки…" className="h-8 pl-8 text-[12px]" />
+                        </div>
+                        <Button size="sm" variant="secondary" disabled={ordersWithPayments.length === 0} onClick={toggleVisiblePayments} className="h-8">
+                          {allVisibleExpanded ? 'Свернуть все чеки' : 'Развернуть все чеки'}
+                        </Button>
+                      </div>
+                    </div>
+                    {previewDetail.orders.length === 0 ? (
+                      <div className="rounded-lg border border-border p-4 text-center text-text-muted">Заявок в этой смене нет.</div>
+                    ) : visibleOrders.length === 0 ? (
+                      <div className="rounded-lg border border-border p-4 text-center text-text-muted">По этому номеру или ID заявки не найдены.</div>
+                    ) : (
+                      <div className="space-y-2">
+                        {visibleOrders.map((order) => {
+                          const expanded = expandedOrders.has(order.id);
+                          return (
+                            <article key={order.id} className="overflow-hidden rounded-lg border border-border bg-bg">
+                              <div className="flex flex-wrap items-start justify-between gap-2 p-3 tabular-nums">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-semibold text-text-primary">№{order.dailyNumber}</span>
+                                    {order.externalId && <span className="break-all font-mono text-[11px] text-accent">{order.externalId}</span>}
+                                    <span className="rounded border border-border bg-elevated px-1.5 py-0.5 text-[10.5px]">{order.statusName ?? '—'}</span>
+                                    {order.hasIncompleteCalculation && <span className="rounded border border-amber-500 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] text-amber-800 dark:text-amber-300">Неполный расчёт</span>}
+                                  </div>
+                                  <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-text-secondary">
+                                    <span>Курс: {order.rate}</span>
+                                    <span>Сумма: {formatRub(order.rubAmount)}</span>
+                                    <span>Оплачено: {formatRub(order.paidRub)}</span>
+                                    <span>Остаток: {formatRub(order.remainingRub)}</span>
+                                    <span className="font-medium text-amber-800 dark:text-amber-400">Прибыль: {formatUsdt(order.profitUsdt)}</span>
+                                  </div>
+                                </div>
+                                {order.payments.length > 0 && (
+                                  <button
+                                    type="button"
+                                    aria-expanded={expanded}
+                                    aria-controls={`report-payments-${order.id}`}
+                                    onClick={() => setExpandedOrders((previous) => {
+                                      const next = new Set(previous);
+                                      if (next.has(order.id)) next.delete(order.id);
+                                      else next.add(order.id);
+                                      return next;
+                                    })}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-elevated px-2.5 text-text-secondary transition-colors hover:bg-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                                  >
+                                    Чеки: {order.payments.length}
+                                    {order.payments.some((payment) => payment.status === SheetPaymentStatus.LOST) && <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Потеряшка</span>}
+                                    <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none', expanded && 'rotate-180')} />
+                                  </button>
+                                )}
                               </div>
-                            )}
-                          </div>
-                        ))}
+                              {order.payments.length > 0 && (
+                                <div id={`report-payments-${order.id}`} aria-hidden={!expanded} className={cn('grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none', expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+                                  <div className="min-h-0 overflow-hidden">
+                                    <div className="space-y-1.5 border-t border-border p-3">
+                                      {order.payments.map((payment, index) => {
+                                        const isLost = payment.status === SheetPaymentStatus.LOST;
+                                        return (
+                                          <div key={payment.id} className={cn('flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-[11px] tabular-nums', isLost ? 'border-rose-500 bg-rose-600/20 text-rose-900 dark:text-rose-100' : 'border-border bg-surface text-text-secondary')}>
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                              <span>#{index + 1}</span>
+                                              <span className="font-medium text-text-primary">{formatRub(payment.rubAmount)}</span>
+                                              <span className="text-sky-700 dark:text-sky-400">{formatUsdt(payment.usdtAmount)}</span>
+                                              <span>{payment.merchantName && payment.coefficient !== null ? `${payment.merchantName} ×${Number(payment.coefficient)}` : 'Нет площадки (расчёт неполон)'}</span>
+                                            </div>
+                                            <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-semibold', isLost ? 'bg-rose-600 text-white' : 'bg-elevated text-text-secondary')}>{isLost ? 'Потеряшка' : 'Проведён'}</span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </article>
+                          );
+                        })}
                       </div>
                     )}
-                  </div>
+                  </section>
                 </>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }
