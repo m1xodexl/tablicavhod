@@ -475,11 +475,13 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const currentEmployeeId = useWorkspaceStore((s) => s.employeeId);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
   const syncConnected = useWorkspaceStore((s) => s.syncConnected);
-  const isManager = (role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN) || role === EmployeeRole.TEAM_LEAD;
+  const isAdmin = role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN;
+  const isManager = isAdmin || role === EmployeeRole.TEAM_LEAD;
   const useGlobalNumber = isManager && !ownOrders;
   const visibleNumber = (order: SheetOrderDto) => useGlobalNumber ? order.orderNumber : order.dailyNumber;
   const isReadOnlyShift = !isManager && !shift;
 
+  const [adminCompactView, setAdminCompactView] = useState(true);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -979,13 +981,13 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               Аналитика
             </Button>
 
-            {ordersWithPayments.length > 0 && (
+            {ordersWithPayments.length > 0 && (!isAdmin || !adminCompactView) && (
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={toggleAllPayments}
                 title="Свернуть или развернуть все платежи под строками"
-                className="order-2 h-9 rounded-[8px]"
+                className={cn('order-2 h-9 rounded-[8px]', isAdmin && 'hidden xl:inline-flex')}
               >
                 {allPaymentsExpanded ? (
                   <ChevronsDownUp className="w-3.5 h-3.5 text-accent" />
@@ -1115,6 +1117,13 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             )}
           </div>
 
+          <div className="flex items-center gap-3">
+            {isAdmin && (
+              <div role="group" aria-label="Вид таблицы" className="hidden xl:flex items-center rounded-md border border-border bg-surface p-0.5 text-[11px]">
+                <button type="button" aria-pressed={adminCompactView} onClick={() => setAdminCompactView(true)} className={cn('rounded px-2.5 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', adminCompactView ? 'bg-elevated font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary')}>Кратко</button>
+                <button type="button" aria-pressed={!adminCompactView} onClick={() => setAdminCompactView(false)} className={cn('rounded px-2.5 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', !adminCompactView ? 'bg-elevated font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary')}>Все поля</button>
+              </div>
+            )}
           <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
             {patchOrderMut.isPending || isFetching ? (
               <>
@@ -1142,11 +1151,12 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               </>
             )}
           </div>
+          </div>
         </div>
 
         {/* Основная интерактивная таблица в стиле финтех-терминала (адаптирована под ширину экрана) */}
         <div className="flex-1 overflow-auto px-3 py-2.5 bg-bg">
-          <div className="space-y-2 md:hidden">
+          <div className={cn('space-y-2', isAdmin ? 'xl:hidden' : 'md:hidden')}>
             {isLoading ? <p className="p-4 text-sm text-text-muted">Загрузка заявок…</p> : orders.length === 0 ? <p className="p-4 text-sm text-text-muted">Заявок по выбранным фильтрам нет.</p> : orders.map((order) => (
               <article key={order.id} className="rounded-[10px] border border-border bg-surface p-3">
                 <button type="button" onClick={() => openOrder(order.id, 'info')} className="w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded">
@@ -1171,7 +1181,84 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               </article>
             ))}
           </div>
-          <div className="hidden md:block rounded-[12px] border border-border bg-surface/75 overflow-x-auto">
+          {isAdmin && adminCompactView && (
+            <div className="hidden xl:block rounded-[12px] border border-border bg-surface overflow-hidden">
+              <table className="w-full table-fixed border-collapse text-[12px]">
+                <colgroup>
+                  <col style={{ width: '13%' }} /><col style={{ width: '16%' }} /><col style={{ width: '13%' }} />
+                  <col style={{ width: '12%' }} /><col style={{ width: '12%' }} /><col style={{ width: '8%' }} />
+                  <col style={{ width: '9%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} />
+                </colgroup>
+                <thead className="sticky top-0 z-10 border-b border-border bg-elevated text-left text-[11px] font-medium text-text-secondary">
+                  <tr>
+                    <th scope="col" className="px-2 py-2.5">Заявка / сотрудник</th>
+                    <th scope="col" className="px-2 py-2.5">Получатель / телефон</th>
+                    <th scope="col" className="px-2 py-2.5">Источник / аккаунт</th>
+                    <th scope="col" className="px-2 py-2.5 text-right">Сумма / курс</th>
+                    <th scope="col" className="px-2 py-2.5 text-right">Оплачено / остаток</th>
+                    <th scope="col" className="px-2 py-2.5 text-right">Прибыль</th>
+                    <th scope="col" className="px-2 py-2.5">Статус</th>
+                    <th scope="col" className="px-2 py-2.5 text-center">Чеки</th>
+                    <th scope="col" className="px-2 py-2.5">Комментарий</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {isLoading ? (
+                    <tr><td colSpan={9} className="px-4 py-10 text-center text-text-muted">Загрузка заявок…</td></tr>
+                  ) : orders.length === 0 ? (
+                    <tr><td colSpan={9} className="px-4 py-10 text-center text-text-muted">Заявок по выбранным фильтрам нет.</td></tr>
+                  ) : orders.map((order) => {
+                    const lostCount = order.payments.filter((payment) => payment.status === SheetPaymentStatus.LOST).length;
+                    return (
+                      <tr key={order.id} onClick={(event) => {
+                        if (event.target instanceof Element && event.target.closest('button, input, select, textarea, a')) return;
+                        openOrder(order.id, 'info');
+                      }} className="cursor-pointer align-top hover:bg-hover transition-colors">
+                        <td className="px-2 py-3">
+                          <button type="button" onClick={() => openOrder(order.id, 'info')} className="font-semibold text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Открыть заявку №${visibleNumber(order)}`}>№{visibleNumber(order)}</button>
+                          {order.externalId && <div className="mt-1 break-all font-mono text-[11px] text-text-secondary" title={order.externalId}>{order.externalId}</div>}
+                          <div className="mt-1 break-words text-[11px] text-text-secondary">{order.employeeName}</div>
+                        </td>
+                        <td className="px-2 py-3">
+                          <div className="break-words font-medium text-text-primary">{order.fullName || '—'}</div>
+                          {order.phone && <button type="button" onClick={() => copyField(order.phone!, 'Телефон')} className="mt-1 block break-all text-left text-[11px] text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${order.phone}`}>{order.phone}</button>}
+                          {order.bankName && <div className="mt-1 break-words text-[11px] text-text-muted">{order.bankName}</div>}
+                        </td>
+                        <td className="px-2 py-3">
+                          <div className="break-words text-text-primary">{order.sourceName || '—'}</div>
+                          <div className="mt-1 break-words text-[11px] text-text-secondary">{order.accountName || '—'}</div>
+                        </td>
+                        <td className="break-words px-2 py-3 text-right tabular-nums">
+                          <div className="font-semibold text-text-primary">{formatRub(order.rubAmount)}</div>
+                          <div className="mt-1 text-[11px] text-text-secondary">{formatUsdt(order.usdtAmount)}</div>
+                          <div className="mt-1 text-[11px] text-text-muted">Курс {order.rate}</div>
+                        </td>
+                        <td className="break-words px-2 py-3 text-right tabular-nums">
+                          <div className="text-text-secondary">{formatRub(order.paidRub)}</div>
+                          <div className={cn('mt-1 font-medium', Number(order.remainingRub) > 0 ? 'text-amber-400' : 'text-success')}>{formatRub(order.remainingRub)}</div>
+                        </td>
+                        <td className="break-words px-2 py-3 text-right tabular-nums">
+                          <span className={cn('font-medium', order.hasIncompleteCalculation ? 'text-amber-400' : Number(order.profitUsdt) < 0 ? 'text-danger' : 'text-text-primary')} title={order.hasIncompleteCalculation ? 'Расчёт неполон: проверьте площадку и коэффициент' : undefined}>
+                            {order.hasIncompleteCalculation ? '⚠ ' : ''}{formatUsdt(order.profitUsdt).replace('USDT', '$')}
+                          </span>
+                        </td>
+                        <td className="px-2 py-3"><span className={cn('inline-block max-w-full break-words rounded-md border px-1.5 py-1 text-[11px] font-medium', getDictBadgeClass(order.statusColor))}>{order.statusName || '—'}</span></td>
+                        <td className="px-2 py-3 text-center">
+                          <button type="button" onClick={() => openOrder(order.id, 'payments')} className={cn('rounded-md border px-2 py-1 text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', lostCount > 0 ? 'border-rose-500 bg-rose-600 text-white' : 'border-border bg-elevated text-text-primary hover:bg-hover')} aria-label={`Открыть платежи заявки №${visibleNumber(order)}${lostCount ? `, потеряшек: ${lostCount}` : ''}`}>{order.payments.length}</button>
+                        </td>
+                        <td className="px-2 py-3 text-[11px] text-text-secondary">
+                          {order.comment && <div className="line-clamp-3 break-words" title={order.comment}>{order.comment}</div>}
+                          {order.handoverComment && <div className="mt-1 line-clamp-3 break-words text-purple-300" title={order.handoverComment}>{order.handoverComment}</div>}
+                          {!order.comment && !order.handoverComment && '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className={cn('rounded-[12px] border border-border bg-surface/75 overflow-x-auto', isAdmin ? (adminCompactView ? 'hidden' : 'hidden xl:block') : 'hidden md:block')}>
           <table className="w-full min-w-[1480px] table-fixed border-collapse text-[12px]">
             <thead className="sticky top-0 z-10 bg-elevated/95 border-b border-border text-[11px] font-medium text-text-secondary">
               <tr>
