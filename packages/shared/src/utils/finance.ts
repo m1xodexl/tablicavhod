@@ -502,6 +502,10 @@ export function resolveMerchantCoefficientForShift(
   return merchant.eveningCoefficient ?? merchant.coefficient;
 }
 
+export function calculatePaidTurnoverUsdt(paidRub: number, orderRate: number): number {
+  return orderRate > 0 ? paidRub / orderRate : 0;
+}
+
 /**
  * Полная аналитика смены по формулам «2 Отдел Вход» + «Информация Вход»:
  * - Потеряшка (status === 'LOST') — визуальная отметка обычного платежа: участвует во всех денежных расчётах так же, как PAID, и считается дополнительно в отдельных счётчиках потеряшек
@@ -521,6 +525,7 @@ export function aggregateVhodAnalytics(
     profitUsdt: string;
     personalProfitUsdt: string;
     statusName: string | null;
+    statusWorkflowName?: string | null;
     sourceName: string | null;
     hasIncompleteCalculation?: boolean;
     payments: Array<{
@@ -586,7 +591,7 @@ export function aggregateVhodAnalytics(
     const persUsdt = Number(item.personalProfitUsdt);
 
     const closedForRow = rub - rem;
-    const turnoverUsdtForRow = rate > 0 ? closedForRow / rate : 0;
+    const turnoverUsdtForRow = calculatePaidTurnoverUsdt(closedForRow, rate);
 
     totalRub += rub;
     closedRub += closedForRow;
@@ -599,7 +604,7 @@ export function aggregateVhodAnalytics(
     totalProfitUsdt += pUsdt;
     totalPersonalProfitUsdt += persUsdt;
 
-    const stLower = (item.statusName ?? '').trim().toLowerCase();
+    const stLower = (item.statusWorkflowName ?? item.statusName ?? '').trim().toLowerCase();
     const isReleased = stLower === 'релиз';
     if (isReleased) {
       releasedOrdersCount += 1;

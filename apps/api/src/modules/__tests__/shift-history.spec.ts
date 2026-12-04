@@ -62,7 +62,7 @@ describe('История смен сотрудника', () => {
   });
 
   it('не завершает смену с нерелизами и не изменяет заявку', async () => {
-    const blockingOrder = { id: 'order-1', orderNumber: 1, dailyNumber: 1, externalId: null, rubAmount: '1000', remainingRub: '1000', status: { name: 'Нерелиз' } };
+    const blockingOrder = { id: 'order-1', orderNumber: 1, dailyNumber: 1, externalId: null, rubAmount: '1000', remainingRub: '1000', status: { name: 'В работе' } };
     const audit = { log: vi.fn() };
     const tx = {
       shift: { findUnique: vi.fn().mockResolvedValue({ id: 'shift-1', employeeId: 'employee-1', status: 'WORKING' }), update: vi.fn() },
@@ -76,6 +76,9 @@ describe('История смен сотрудника', () => {
 
     await expect(service.finishShift('shift-1', 'employee-1')).rejects.toThrow('Нельзя завершить смену');
     await expect(service.finishShift('shift-1', 'another-employee')).rejects.toThrow('Смена не найдена');
+    expect(tx.sheetOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ status: { workflowName: { equals: 'Нерелиз', mode: 'insensitive' } } }),
+    }));
     expect(tx.shift.update).not.toHaveBeenCalled();
     expect(tx.sheetOrder.update).not.toHaveBeenCalled();
     expect(tx.shiftReportSnapshot.create).not.toHaveBeenCalled();

@@ -194,7 +194,7 @@ export class ShiftsService {
     const rows = await tx.sheetOrder.findMany({
       where: {
         shiftId,
-        status: { name: { equals: 'Нерелиз', mode: 'insensitive' } },
+        status: { workflowName: { equals: 'Нерелиз', mode: 'insensitive' } },
         OR: [{ handoverState: null }, { handoverState: { notIn: ['OPEN', 'ASSIGNED'] } }],
       },
       select: {
@@ -460,7 +460,7 @@ export class ShiftsService {
           shift: { select: { status: true, shiftPeriod: true } },
           category: { select: { name: true, color: true, profitPercent: true } },
           source: { select: { name: true, color: true, personalProfitPercent: true } },
-          status: { select: { name: true, color: true } },
+          status: { select: { workflowName: true, name: true, color: true } },
           account: { select: { name: true, color: true } },
           bank: { select: { name: true, color: true } },
           phones: {
@@ -531,6 +531,7 @@ export class ShiftsService {
         sourceColor: row.source?.color ?? null,
         statusId: row.statusId ?? null,
         statusName: row.status?.name ?? null,
+        statusWorkflowName: row.status?.workflowName ?? null,
         statusColor: row.status?.color ?? null,
         accountId: row.accountId ?? null,
         accountName: row.account?.name ?? row.accountName ?? null,

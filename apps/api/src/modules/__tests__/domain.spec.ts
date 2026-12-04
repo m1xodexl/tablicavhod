@@ -48,7 +48,7 @@ describe('Manual Accounting Domain Rules', () => {
       profitUsdt: { toString: () => '0.0000' },
       personalProfitUsdt: { toString: () => '0.0000' },
       category: null,
-      status: { name: 'Нерелиз', color: 'yellow' },
+      status: { name: 'В работе', workflowName: 'Нерелиз', color: 'yellow' },
       source: { name: 'Постоянник', personalProfitPercent: { toString: () => '5' } },
       account: null,
       bank: null,
@@ -100,6 +100,8 @@ describe('Manual Accounting Domain Rules', () => {
     const paidBeforeLost = orderUpdateCalls[0].paidRub;
     const remBeforeLost = orderUpdateCalls[0].remainingRub;
     const profitBeforeLost = orderUpdateCalls[0].profitUsdt;
+    // 200 USDT заявки − 106.375 USDT платежа − 6000 / 90 резерва.
+    expect(profitBeforeLost).toBe('26.9583');
 
     // 2. Переводим платёж в статус LOST (Потеряшка) -> все денежные итоги (paidRub, remainingRub, profitUsdt) сохраняются!
     await service.updatePayment(auth, 'ord1', 'pay1', { status: 'LOST' });

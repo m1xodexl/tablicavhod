@@ -336,7 +336,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                 </thead>
                 <tbody className="divide-y divide-border tabular-nums">
                   {reportData!.items.map((o) => {
-                    const isReleased = o.statusName === 'Релиз';
+                    const isReleased = (o.statusWorkflowName ?? o.statusName)?.toLowerCase() === 'релиз';
                     const tz = reportData?.timezone || 'Europe/Moscow';
                     const initRem = o.handoverInitialRemainingRub ?? o.remainingRub;
                     return (
@@ -430,7 +430,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
             {items.map((o) => {
               const isOpen =
                 o.handoverState === 'OPEN' ||
-                (!o.handoverState && (o.statusName ?? '').toLowerCase().includes('передача'));
+                (!o.handoverState && (o.statusWorkflowName ?? o.statusName ?? '').toLowerCase().includes('передача'));
               const isAssigned = o.handoverState === 'ASSIGNED';
               const isClaimed = o.handoverState === 'CLAIMED';
               const canClaim =

@@ -91,6 +91,7 @@ export interface OrderCategoryDto {
 }
 
 export interface OrderStatusConfigDto {
+  workflowName?: string;
   id: string;
   name: string;
   color: string;
@@ -191,6 +192,7 @@ export interface SheetOrderDto {
   sourceColor: string | null;
   statusId: string | null;
   statusName: string | null;
+  statusWorkflowName?: string | null;
   statusColor: string | null;
   accountId: string | null;
   accountName: string | null;

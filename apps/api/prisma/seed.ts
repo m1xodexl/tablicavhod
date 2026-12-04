@@ -65,9 +65,9 @@ async function seedDictionariesAndSheetOrders() {
     const s = statusDefs[i]!;
     statuses.push(
       await prisma.orderStatusConfig.upsert({
-        where: { name: s.name },
+        where: { workflowName: s.name },
         update: {},
-        create: { id: uuid('status', i + 1), ...s, isActive: true },
+        create: { workflowName: s.name, id: uuid('status', i + 1), ...s, isActive: true },
       }),
     );
   }

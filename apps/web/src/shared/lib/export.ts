@@ -66,7 +66,7 @@ export function exportSheetReportXlsx(
   const maxPayments = Math.max(1, ...orders.map((o) => o.payments.length));
 
   const unreleasedUsdt = orders
-    .filter((o) => (o.statusName ?? '').toLowerCase().includes('нерелиз'))
+    .filter((o) => (o.statusWorkflowName ?? o.statusName ?? '').toLowerCase().includes('нерелиз'))
     .reduce((acc, o) => acc + Number(o.usdtAmount), 0);
 
   const today = new Date().toLocaleDateString('ru-RU');

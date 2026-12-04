@@ -1,7 +1,7 @@
 import { Controller, Get, Injectable, Module, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { EmployeeRole, SheetPaymentStatus, SheetShiftPeriod, ShiftStatus } from '@prisma/client';
-import { parseCalendarDateBoundary } from '@processing/shared';
+import { calculatePaidTurnoverUsdt, parseCalendarDateBoundary } from '@processing/shared';
 import {
   AuthenticatedContext,
   CurrentEmployee,
@@ -20,6 +20,7 @@ interface SheetAggOrder {
   employeeId: string;
   employeeName: string;
   statusName: string | null;
+  statusWorkflowName: string | null;
   statusColor: string | null;
   sourceName: string | null;
   rate: number;
@@ -41,41 +42,52 @@ interface SheetAggOrder {
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private resolvePeriod(period: string, dateFrom?: string, dateTo?: string) {
+  private resolvePeriod(period: string, timezone: string, dateFrom?: string, dateTo?: string) {
     const now = new Date();
-    let start: Date | null = new Date(now);
-    let end: Date | null = new Date(now);
+    const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now);
+    // UTC here is only a calendar cursor, so moving a day also handles month and year boundaries.
+    const calendar = new Date(localDate + 'T00:00:00Z');
+    const boundary = (endOfDay: boolean) =>
+      parseCalendarDateBoundary(calendar.toISOString().slice(0, 10), endOfDay, timezone);
+    let start: Date | null;
+    let end: Date | null = boundary(true);
 
-    if (period === 'all') {
-      return { start: null, end: null, prevStart: null, prevEnd: null };
-    }
-    if (period === 'today') {
-      start.setUTCHours(0, 0, 0, 0);
-    } else if (period === 'yesterday') {
-      start.setUTCDate(start.getUTCDate() - 1);
-      start.setUTCHours(0, 0, 0, 0);
-      end = new Date(start);
-      end.setUTCHours(23, 59, 59, 999);
-    } else if (period === 'week') {
-      const day = start.getUTCDay() || 7;
-      start.setUTCDate(start.getUTCDate() - day + 1);
-      start.setUTCHours(0, 0, 0, 0);
-    } else if (period === 'month') {
-      start.setUTCDate(1);
-      start.setUTCHours(0, 0, 0, 0);
-    } else if (period === 'prev_month') {
-      start.setUTCMonth(start.getUTCMonth() - 1, 1);
-      start.setUTCHours(0, 0, 0, 0);
-      end = new Date(start.getUTCFullYear(), start.getUTCMonth() + 1, 0, 23, 59, 59, 999);
-    } else if (period === 'custom' && (dateFrom || dateTo)) {
-      start = dateFrom ? parseCalendarDateBoundary(dateFrom, false, 'Europe/Moscow') : null;
-      end = dateTo ? parseCalendarDateBoundary(dateTo, true, 'Europe/Moscow') : null;
-    } else {
-      start = new Date(now.getTime() - 30 * 86400_000);
+    switch (period) {
+      case 'all':
+        return { start: null, end: null, prevStart: null, prevEnd: null };
+      case 'today':
+        start = boundary(false);
+        break;
+      case 'yesterday':
+        calendar.setUTCDate(calendar.getUTCDate() - 1);
+        start = boundary(false);
+        end = boundary(true);
+        break;
+      case 'week':
+        calendar.setUTCDate(calendar.getUTCDate() - (calendar.getUTCDay() + 6) % 7);
+        start = boundary(false);
+        break;
+      case 'month':
+        calendar.setUTCDate(1);
+        start = boundary(false);
+        break;
+      case 'prev_month':
+        calendar.setUTCDate(0);
+        end = boundary(true);
+        calendar.setUTCDate(1);
+        start = boundary(false);
+        break;
+      case 'custom':
+        start = dateFrom ? parseCalendarDateBoundary(dateFrom, false, timezone) : null;
+        end = dateTo ? parseCalendarDateBoundary(dateTo, true, timezone) : null;
+        break;
+      default:
+        start = new Date(now.getTime() - 30 * 86400_000);
+        end = now;
     }
 
     if (start && end) {
-      const spanMs = Math.max(86400_000, end.getTime() - start.getTime());
+      const spanMs = Math.max(86400_000, end.getTime() - start.getTime() + 1);
       const prevStart = new Date(start.getTime() - spanMs);
       const prevEnd = new Date(start.getTime() - 1);
       return { start, end, prevStart, prevEnd };
@@ -88,7 +100,6 @@ export class AnalyticsService {
     let totalUsdt = 0;
     let totalNetProfitRub = 0;
     let totalNetProfitUsdt = 0;
-    let weightedRateNum = 0;
 
     for (const o of orders) {
       if (filterMerchantId) {
@@ -99,23 +110,18 @@ export class AnalyticsService {
         const matchRub = matching.reduce((s, p) => s + p.rubAmount, 0);
         const ratio = totalOrderEff > 0 ? matchEff / totalOrderEff : 0;
         totalRub += matchRub;
-        totalUsdt += matchEff;
+        totalUsdt += calculatePaidTurnoverUsdt(matchRub, o.rate);
         totalNetProfitUsdt += o.profitUsdt * ratio;
         totalNetProfitRub += o.profitRub * ratio;
-        weightedRateNum += matchRub;
       } else {
-        const paymentsUsdt = o.payments.reduce((s, p) => s + p.effectiveUsdt, 0);
-        const rowUsdt = paymentsUsdt > 0 ? paymentsUsdt : o.usdtAmount;
-        const rowRub = o.paidRub > 0 ? o.paidRub : o.rubAmount;
-        totalRub += rowRub;
-        totalUsdt += rowUsdt;
+        totalRub += o.paidRub;
+        totalUsdt += calculatePaidTurnoverUsdt(o.paidRub, o.rate);
         totalNetProfitUsdt += o.profitUsdt;
         totalNetProfitRub += o.profitRub;
-        weightedRateNum += rowRub;
       }
     }
 
-    const weightedBuyRate = totalUsdt > 0 ? weightedRateNum / totalUsdt : 0;
+    const weightedBuyRate = totalUsdt > 0 ? totalRub / totalUsdt : 0;
     const weightedSpreadPercent = totalUsdt > 0 ? (totalNetProfitUsdt / totalUsdt) * 100 : 0;
 
     return {
@@ -144,6 +150,7 @@ export class AnalyticsService {
       employeeId: r.employeeId,
       employeeName: r.employee?.displayName ?? '—',
       statusName: r.status?.name ?? null,
+      statusWorkflowName: r.status?.workflowName ?? null,
       statusColor: r.status?.color ?? null,
       sourceName: r.source?.name ?? null,
       rate: Number(r.rate ?? 0),
@@ -179,8 +186,11 @@ export class AnalyticsService {
       auth.role === EmployeeRole.TEAM_LEAD ||
       auth.role === EmployeeRole.ADMIN ||
       auth.role === EmployeeRole.TECH_ADMIN;
+    const settings = await this.prisma.systemSettings.findFirst({ select: { timezone: true } });
+    const timezone = settings?.timezone || 'Europe/Moscow';
     const { start, end, prevStart, prevEnd } = this.resolvePeriod(
       params.period ?? 'month',
+      timezone,
       params.dateFrom,
       params.dateTo,
     );
@@ -214,7 +224,7 @@ export class AnalyticsService {
 
     const orderInclude = {
       employee: { select: { id: true, displayName: true } },
-      status: { select: { id: true, name: true, color: true } },
+      status: { select: { id: true, workflowName: true, name: true, color: true } },
       source: { select: { id: true, name: true } },
       payments: {
         select: {
@@ -277,7 +287,7 @@ export class AnalyticsService {
     const employeeMap = new Map<string, { name: string; orders: SheetAggOrder[] }>();
 
     for (const o of orders) {
-      const stLower = (o.statusName ?? '').trim().toLowerCase();
+      const stLower = (o.statusWorkflowName ?? o.statusName ?? '').trim().toLowerCase();
       if (stLower === 'релиз') releasedCount += 1;
       else if (stLower.includes('передача')) handoverCount += 1;
       else if (stLower.includes('нерелиз')) unreleasedCount += 1;

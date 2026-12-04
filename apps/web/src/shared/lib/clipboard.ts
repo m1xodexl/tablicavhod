@@ -56,10 +56,12 @@ export function formatSheetOrdersForClipboard(orders: SheetOrderDto[]): string {
               .join(' - ')
           : (o.phone ?? '');
 
+      // Excel formulas use the original status names in column Q.
+      const workflowName = o.statusWorkflowName ?? o.statusName ?? '';
       const statusLabel =
-        (o.statusName ?? '').trim().toLowerCase() === 'передача заявки'
+        workflowName.trim().toLowerCase() === 'передача заявки'
           ? 'Передача Заявки'
-          : (o.statusName ?? '');
+          : workflowName;
 
       const baseCols: Array<string | number> = [
         o.externalId ?? '',

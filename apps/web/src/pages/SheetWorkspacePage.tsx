@@ -579,7 +579,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const createOrderMut = useMutation({
     mutationFn: () => {
       const defaultStatusId =
-        dicts?.statuses.find((s) => s.name.toLowerCase().includes('нерелиз'))?.id ??
+        dicts?.statuses.find((s) => (s.workflowName ?? s.name).toLowerCase() === 'нерелиз')?.id ??
         dicts?.statuses[0]?.id ??
         null;
       const defaultSourceId =

@@ -169,7 +169,7 @@ export class DictionariesService {
         sortOrder: c.sortOrder,
         createdAt: c.createdAt.toISOString(),
       })),
-      statuses: statuses.map(mapSimple),
+      statuses: statuses.map((s) => ({ ...mapSimple(s), workflowName: s.workflowName })),
       sources: sources.map((s) => ({
         ...mapSimple(s),
         personalProfitPercent: s.personalProfitPercent.toString(),
@@ -276,9 +276,11 @@ export class DictionariesService {
 
   async createStatus(auth: AuthenticatedContext, body: z.infer<typeof dictCreateSchema>) {
     await this.assertCanManage(auth);
-    const dup = await this.prisma.orderStatusConfig.findUnique({ where: { name: body.name } });
+    const dup = await this.prisma.orderStatusConfig.findFirst({
+      where: { OR: [{ name: body.name }, { workflowName: body.name }] },
+    });
     if (dup) throw new ConflictException('Статус с таким названием уже существует');
-    const created = await this.prisma.orderStatusConfig.create({ data: body });
+    const created = await this.prisma.orderStatusConfig.create({ data: { ...body, workflowName: body.name } });
     return { ...created, createdAt: created.createdAt.toISOString() };
   }
 
@@ -287,7 +289,9 @@ export class DictionariesService {
     const existing = await this.prisma.orderStatusConfig.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Статус не найден');
     if (body.name && body.name !== existing.name) {
-      const dup = await this.prisma.orderStatusConfig.findUnique({ where: { name: body.name } });
+      const dup = await this.prisma.orderStatusConfig.findFirst({
+        where: { id: { not: id }, OR: [{ name: body.name }, { workflowName: body.name }] },
+      });
       if (dup) throw new ConflictException('Статус с таким названием уже существует');
     }
     const updated = await this.prisma.orderStatusConfig.update({ where: { id }, data: body });

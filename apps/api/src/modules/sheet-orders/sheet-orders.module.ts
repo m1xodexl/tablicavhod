@@ -194,6 +194,7 @@ function mapOrder(row: any, empNameMap?: Map<string, string>): SheetOrderDto {
     sourceColor: row.source?.color ?? null,
     statusId: row.statusId ?? null,
     statusName: row.status?.name ?? null,
+    statusWorkflowName: row.status?.workflowName ?? null,
     statusColor: row.status?.color ?? null,
     accountId: row.accountId ?? null,
     accountName: row.account?.name ?? row.accountName ?? null,
@@ -288,7 +289,7 @@ const ORDER_INCLUDE = {
   shift: { select: { status: true, shiftPeriod: true } },
   category: { select: { name: true, color: true, profitPercent: true } },
   source: { select: { name: true, color: true, personalProfitPercent: true } },
-  status: { select: { name: true, color: true } },
+  status: { select: { workflowName: true, name: true, color: true } },
   account: { select: { name: true, color: true } },
   bank: { select: { name: true, color: true } },
   phones: { include: { bank: { select: { name: true } } }, orderBy: [{ sortOrder: 'asc' as const }, { createdAt: 'asc' as const }] },
@@ -310,7 +311,7 @@ const SUMMARY_SELECT = {
   profitRub: true,
   profitUsdt: true,
   personalProfitUsdt: true,
-  status: { select: { name: true } },
+  status: { select: { workflowName: true, name: true } },
   source: { select: { name: true } },
   payments: {
     select: {
@@ -825,7 +826,7 @@ export class SheetOrdersService {
           profitRub: row.profitRub.toString(),
           profitUsdt: row.profitUsdt.toString(),
           personalProfitUsdt: row.personalProfitUsdt?.toString() ?? '0.0000',
-          statusName: row.status?.name ?? null,
+          statusName: row.status?.workflowName ?? row.status?.name ?? null,
           sourceName: row.source?.name ?? null,
           payments: row.payments.map((payment) => ({
             rubAmount: payment.rubAmount.toString(),
@@ -919,7 +920,7 @@ export class SheetOrdersService {
       body.statusId
         ? this.prisma.orderStatusConfig.findUnique({ where: { id: body.statusId } })
         : (this.prisma.orderStatusConfig?.findFirst?.({
-            where: { isActive: true, name: { equals: 'Нерелиз', mode: 'insensitive' } },
+            where: { isActive: true, workflowName: { equals: 'Нерелиз', mode: 'insensitive' } },
             orderBy: { sortOrder: 'asc' },
           }) ?? Promise.resolve(null)),
       body.sourceId
@@ -936,7 +937,7 @@ export class SheetOrdersService {
       rate,
       paidRub: '0',
       paymentsEffectiveUsdt: '0',
-      statusName: statusObj?.name ?? null,
+      statusName: statusObj?.workflowName ?? statusObj?.name ?? null,
       personalProfitPercent: sourceObj?.personalProfitPercent?.toString() ?? '20',
     });
 
@@ -1084,7 +1085,7 @@ export class SheetOrdersService {
       const nextStatusObj = body.statusId
         ? await this.prisma.orderStatusConfig.findUnique({ where: { id: body.statusId } })
         : null;
-      const isHandoverStatus = (nextStatusObj?.name ?? '').toLowerCase().includes('передача');
+      const isHandoverStatus = (nextStatusObj?.workflowName ?? nextStatusObj?.name ?? '').toLowerCase().includes('передача');
       if (isHandoverStatus && existing.handoverState !== 'ASSIGNED') {
         handoverPatch = {
           handoverState: 'OPEN',
@@ -1399,7 +1400,7 @@ export class SheetOrdersService {
       rate: order.rate.toString(),
       paidRub: totalPaidRub,
       paymentsEffectiveUsdt: totalEffectiveUsdt,
-      statusName: order.status?.name ?? null,
+      statusName: order.status?.workflowName ?? order.status?.name ?? null,
       personalProfitPercent: personalPercent,
     });
 
@@ -1687,7 +1688,7 @@ export class SheetOrdersService {
       { handoverState: { in: states } },
       {
         handoverState: null,
-        status: { name: { contains: 'передача', mode: 'insensitive' } },
+        status: { workflowName: { contains: 'передача', mode: 'insensitive' } },
       },
     ];
 
@@ -1699,7 +1700,7 @@ export class SheetOrdersService {
             {
               OR: [
                 { handoverState: 'OPEN' },
-                { handoverState: null, status: { name: { contains: 'передача', mode: 'insensitive' } } },
+                { handoverState: null, status: { workflowName: { contains: 'передача', mode: 'insensitive' } } },
                 { handoverState: 'ASSIGNED', handoverTargetEmployeeId: auth.employeeId },
                 { handoverFromEmployeeId: auth.employeeId },
               ],
@@ -1738,7 +1739,7 @@ export class SheetOrdersService {
     }
 
     const handoverStatus = await this.prisma.orderStatusConfig.findFirst({
-      where: { name: { contains: 'передача', mode: 'insensitive' }, isActive: true },
+      where: { workflowName: { contains: 'передача', mode: 'insensitive' }, isActive: true },
     });
 
     const nextState = body.targetEmployeeId ? 'ASSIGNED' : 'OPEN';
@@ -1802,7 +1803,7 @@ export class SheetOrdersService {
     if (!target || !target.isActive) throw new BadRequestException('Указанный сотрудник-получатель не найден');
 
     const handoverStatus = await this.prisma.orderStatusConfig.findFirst({
-      where: { name: { contains: 'передача', mode: 'insensitive' }, isActive: true },
+      where: { workflowName: { contains: 'передача', mode: 'insensitive' }, isActive: true },
     });
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -1871,7 +1872,7 @@ export class SheetOrdersService {
     // Сразу после получения передачки ставим статус «Нерелиз»
     const [claimedStatus, dailyDate] = await Promise.all([
       this.prisma.orderStatusConfig.findFirst({
-        where: { name: { contains: 'нерелиз', mode: 'insensitive' }, isActive: true },
+        where: { workflowName: { contains: 'нерелиз', mode: 'insensitive' }, isActive: true },
       }),
       this.getTodayDateStr(),
     ]);
@@ -1883,14 +1884,14 @@ export class SheetOrdersService {
       const order = await tx.sheetOrder.findUnique({
         where: { id: orderId },
         include: {
-          status: { select: { name: true } },
+          status: { select: { workflowName: true, name: true } },
           phones: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         },
       });
       if (!order) throw new NotFoundException('Заявка не найдена');
 
       const isLegacyHandoverStatus =
-        order.handoverState === null && (order.status?.name ?? '').toLowerCase().includes('передача');
+        order.handoverState === null && (order.status?.workflowName ?? order.status?.name ?? '').toLowerCase().includes('передача');
       if (order.handoverState !== 'OPEN' && order.handoverState !== 'ASSIGNED' && !isLegacyHandoverStatus) {
         throw new ConflictException('Эту заявку уже забрал другой сотрудник или она не ожидает передачи');
       }
@@ -1912,7 +1913,7 @@ export class SheetOrdersService {
         rate,
         paidRub: '0',
         paymentsEffectiveUsdt: '0',
-        statusName: claimedStatus?.name ?? order.status?.name ?? 'Нерелиз',
+        statusName: claimedStatus?.workflowName ?? claimedStatus?.name ?? order.status?.workflowName ?? order.status?.name ?? 'Нерелиз',
         personalProfitPercent: order.appliedPersonalProfitPercent?.toString() ?? '20',
       });
 
@@ -2044,9 +2045,9 @@ export class SheetOrdersService {
     }
 
     if (query.statusFilter === 'released') {
-      where.status = { name: 'Релиз' };
+      where.status = { workflowName: { equals: 'Релиз', mode: 'insensitive' } };
     } else if (query.statusFilter === 'unreleased') {
-      where.status = { name: { contains: 'нерелиз', mode: 'insensitive' } };
+      where.status = { workflowName: { contains: 'нерелиз', mode: 'insensitive' } };
     }
 
     const rows = await this.prisma.sheetOrder.findMany({
@@ -2058,8 +2059,8 @@ export class SheetOrdersService {
     const empNameMap = await this.resolveHandoverEmployeeNames(rows);
     const items = rows.map((r) => mapOrder(r, empNameMap));
 
-    const releasedCount = items.filter((o) => o.statusName === 'Релиз').length;
-    const unreleasedCount = items.filter((o) => (o.statusName ?? '').trim().toLowerCase() === 'нерелиз').length;
+    const releasedCount = items.filter((o) => (o.statusWorkflowName ?? o.statusName)?.toLowerCase() === 'релиз').length;
+    const unreleasedCount = items.filter((o) => (o.statusWorkflowName ?? o.statusName ?? '').trim().toLowerCase() === 'нерелиз').length;
 
     return {
       timezone,
