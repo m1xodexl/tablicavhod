@@ -384,60 +384,84 @@ function InlineNewPaymentRow({
     });
   };
 
+  const cleanRub = rub.replace(',', '.').replace(/\s+/g, '').trim();
+  const cleanUsdt = usdt.replace(',', '.').replace(/\s+/g, '').trim();
+  const isValidRub = /^\d+(\.\d{1,2})?$/.test(cleanRub) && Number(cleanRub) > 0;
+  const isValidUsdt = /^\d+(\.\d{1,12})?$/.test(cleanUsdt) && Number(cleanUsdt) > 0;
+  const paymentHint = !isValidRub
+    ? 'Введите сумму в рублях больше нуля'
+    : !isValidUsdt
+      ? 'Введите сумму USDT с чека больше нуля'
+      : null;
+
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[7px] border border-dashed border-accent/60 bg-accent/5 px-2.5 py-1.5 text-[11px] tabular-nums">
-      <span className="font-semibold text-accent">+ Новый чек</span>
-      <input
-        type="text"
-        value={rub}
-        onChange={(e) => setRub(e.target.value)}
-        placeholder="Рубли (₽)"
-        aria-label="Сумма нового платежа в рублях"
-        className="h-[24px] w-[90px] rounded border border-border bg-bg px-1.5 text-[11px] text-text-primary focus:border-accent focus:outline-none"
-      />
-      <input
-        type="text"
-        value={usdt}
-        onChange={(e) => setUsdt(e.target.value)}
-        placeholder="USDT с чека"
-        aria-label="Сумма нового платежа в USDT"
-        className="h-[24px] w-[115px] rounded border border-border bg-bg px-1.5 text-[11px] text-sky-400 focus:border-accent focus:outline-none"
-      />
-      <select
-        value={merchantId}
-        onChange={(e) => setMerchantId(e.target.value)}
-        aria-label="Площадка нового платежа"
-        className="h-[24px] rounded border border-border bg-bg px-1.5 text-[11px] text-text-primary focus:border-accent focus:outline-none"
-      >
-        <option value="">— Площадка —</option>
-        {merchants.map((m) => {
-          const coef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
-          return (
-            <option key={m.id} value={m.id}>
-              {m.name} (×{Number(coef)})
-            </option>
-          );
-        })}
-      </select>
-      {previewCoef && <span className="text-text-muted">×{Number(previewCoef)}</span>}
-      <select
-        value={status}
-        onChange={(e) => setStatus(e.target.value as SheetPaymentStatus)}
-        className="h-[24px] rounded border border-border bg-bg px-1.5 text-[11px] text-text-primary"
-      >
-        <option value={SheetPaymentStatus.PAID}>Проведён</option>
-        <option value={SheetPaymentStatus.LOST}>Потеряшка</option>
-      </select>
-      <Button size="sm" variant="primary" disabled={isPending || !usdt.trim()} onClick={submit} className="h-[24px] px-2 text-[11px]">
-        Добавить
-      </Button>
-      <button
-        type="button"
-        onClick={onCancel}
-        className="h-[24px] px-2 rounded border border-border text-text-muted hover:text-text-primary text-[11px]"
-      >
-        Отмена
-      </button>
+    <div className="rounded-lg border border-border bg-surface px-3 py-3 text-[12px]">
+      <div className="mb-2.5 text-[12px] font-semibold text-text-primary">Новый чек</div>
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2.5">
+        <label className="flex w-[130px] flex-col gap-1">
+          <span className="text-[11px] font-medium text-text-secondary">Рубли</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={rub}
+            onChange={(e) => setRub(e.target.value)}
+            placeholder="Сумма в ₽"
+            aria-label="Сумма нового платежа в рублях"
+            aria-describedby={!isValidRub ? `payment-hint-${order.id}` : undefined}
+            className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] tabular-nums text-text-primary focus:border-accent focus:outline-none"
+          />
+        </label>
+        <label className="flex w-[140px] flex-col gap-1">
+          <span className="text-[11px] font-medium text-text-secondary">USDT с чека</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={usdt}
+            onChange={(e) => setUsdt(e.target.value)}
+            placeholder="Сумма в USDT"
+            aria-label="Сумма нового платежа в USDT"
+            aria-describedby={isValidRub && !isValidUsdt ? `payment-hint-${order.id}` : undefined}
+            className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] tabular-nums text-text-primary focus:border-accent focus:outline-none"
+          />
+        </label>
+        <label className="flex min-w-[180px] flex-col gap-1">
+          <span className="text-[11px] font-medium text-text-secondary">Площадка</span>
+          <select
+            value={merchantId}
+            onChange={(e) => setMerchantId(e.target.value)}
+            aria-label="Площадка нового платежа"
+            className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+          >
+            <option value="">— Площадка —</option>
+            {merchants.map((m) => {
+              const coef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
+              return <option key={m.id} value={m.id}>{m.name} (×{Number(coef)})</option>;
+            })}
+          </select>
+        </label>
+        <label className="flex min-w-[130px] flex-col gap-1">
+          <span className="text-[11px] font-medium text-text-secondary">Статус</span>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value as SheetPaymentStatus)}
+            aria-label="Статус нового платежа"
+            className="h-9 rounded-md border border-border bg-bg px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+          >
+            <option value={SheetPaymentStatus.PAID}>Проведён</option>
+            <option value={SheetPaymentStatus.LOST}>Потеряшка</option>
+          </select>
+        </label>
+        <Button size="sm" variant="primary" disabled={isPending || !isValidRub || !isValidUsdt} onClick={submit} className="h-9 px-4">
+          {isPending ? 'Добавление…' : 'Добавить'}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={isPending} onClick={onCancel} className="h-9">
+          Отмена
+        </Button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-text-secondary" aria-live="polite">
+        {previewCoef !== null && <span>Коэффициент {Number(previewCoef).toLocaleString('ru-RU', { maximumFractionDigits: 4 })}</span>}
+        {paymentHint && <span id={`payment-hint-${order.id}`}>{paymentHint}</span>}
+      </div>
     </div>
   );
 }
@@ -1571,15 +1595,15 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                     </tr>
                     {(isPaymentsExpanded && (order.payments.length > 0 || addingPaymentOrderIds[order.id])) && (
-                      <tr className="bg-elevated/35 border-b border-border/70">
-                        <td colSpan={tableColCount} className="px-3 py-2.5">
-                          <div className="space-y-2">
+                      <tr className="bg-elevated border-b border-border">
+                        <td colSpan={tableColCount} className="px-3 sm:px-5 py-3">
+                          <div className="sticky left-0 w-[calc(100vw-var(--sidebar-width)-3rem)] max-w-full space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[11px] font-medium text-text-muted tabular-nums">
+                              <span className="text-[12px] font-medium text-text-secondary tabular-nums">
                                 Чеки №{visibleNumber(order)} · Оплачено: {formatRub(order.paidRub)} · Остаток: {formatRub(order.remainingRub)}
                               </span>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                {!isReadOnlyShift && !(order.shiftStatus === ShiftStatus.FINISHED && !isManager) && (
+                                {!addingPaymentOrderIds[order.id] && !isReadOnlyShift && !(order.shiftStatus === ShiftStatus.FINISHED && !isManager) && (
                                   <button
                                     type="button"
                                     onClick={() =>
