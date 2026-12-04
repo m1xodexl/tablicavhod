@@ -395,7 +395,7 @@ function InlineNewPaymentRow({
       : null;
 
   return (
-    <div className="rounded-lg border border-border bg-surface px-3 py-3 text-[12px]">
+    <div className="workspace-payment-enter rounded-lg border border-border bg-surface px-3 py-3 text-[12px]">
       <div className="mb-2.5 text-[12px] font-semibold text-text-primary">Новый чек</div>
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2.5">
         <label className="flex w-[130px] flex-col gap-1">
@@ -772,7 +772,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Верхняя часть: 4 KPI-карточки + Новая заявка */}
         <div className="px-4 sm:px-5 py-4 border-b border-border bg-surface flex flex-col items-stretch sm:flex-row sm:items-center justify-between gap-4">
-          <div className="grid w-full grid-cols-2 lg:grid-cols-4 rounded-xl border border-border bg-bg/35 overflow-hidden flex-1 min-w-0">
+          <div className="workspace-summary-enter grid w-full grid-cols-2 lg:grid-cols-4 rounded-xl border border-border bg-bg/35 overflow-hidden flex-1 min-w-0">
             <div className="min-w-0 px-4 py-3 border-b lg:border-b-0 border-r border-border last:border-r-0 flex items-center gap-3">
               <div className="min-w-0">
                 <div className="text-[11px] font-medium text-text-secondary leading-tight sm:truncate">Оборот $ / Оборот ₽</div>
@@ -845,7 +845,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               disabled={isReadOnlyShift || createOrderMut.isPending}
               title={isReadOnlyShift ? 'Начните смену для создания заявок' : undefined}
               onClick={() => createOrderMut.mutate()}
-              className="h-[38px] px-5 rounded-[10px] text-[13px] font-semibold"
+              className="workspace-press h-[38px] px-5 rounded-[10px] text-[13px] font-semibold"
             >
               <Plus className="w-4 h-4" />
               Новая заявка
@@ -1550,7 +1550,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               type="button"
                               onClick={() => toggleOrderPayments(order.id)}
                               className={cn(
-                                'flex-1 h-[26px] px-1.5 rounded-[6px] border text-[11px] font-medium flex items-center justify-center gap-0.5 transition-colors tabular-nums',
+                                'workspace-press flex-1 h-[26px] px-1.5 rounded-[6px] border text-[11px] font-medium flex items-center justify-center gap-0.5 transition-colors tabular-nums',
                                 hasLost
                                   ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-500 font-semibold'
                                   : isPaymentsExpanded
@@ -1587,7 +1587,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               setExpandedPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }));
                               setAddingPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }));
                             }}
-                            className="w-full h-[28px] rounded-[6px] border border-border bg-elevated text-[11px] font-medium text-accent hover:bg-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="workspace-press w-full h-[28px] rounded-[6px] border border-border bg-elevated text-[11px] font-medium text-accent hover:bg-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             + Чек
                           </button>
@@ -1597,7 +1597,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                     {(isPaymentsExpanded && (order.payments.length > 0 || addingPaymentOrderIds[order.id])) && (
                       <tr className="bg-elevated border-b border-border">
                         <td colSpan={tableColCount} className="px-3 sm:px-5 py-3">
-                          <div className="sticky left-0 w-[calc(100vw-var(--sidebar-width)-3rem)] max-w-full space-y-2">
+                          <div className="workspace-payment-enter sticky left-0 w-[calc(100vw-var(--sidebar-width)-3rem)] max-w-full space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[12px] font-medium text-text-secondary tabular-nums">
                                 Чеки №{visibleNumber(order)} · Оплачено: {formatRub(order.paidRub)} · Остаток: {formatRub(order.remainingRub)}

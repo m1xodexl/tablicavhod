@@ -392,7 +392,7 @@ export function SheetOrderPanel({
   const previewEffectiveUsdt = previewCoef !== null ? previewUsdtInput * previewCoef : null;
 
   return (
-    <div className="w-[430px] max-w-full border-l border-border bg-surface flex flex-col absolute right-0 top-0 bottom-0 z-30 shadow-[-12px_0_32px_rgba(0,0,0,0.45)]">
+    <div className="workspace-panel-enter w-[430px] max-w-full border-l border-border bg-surface flex flex-col absolute right-0 top-0 bottom-0 z-30 shadow-[-12px_0_32px_rgba(0,0,0,0.45)]">
       <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-elevated/40">
         <div>
           <div className="text-[14px] font-semibold text-text-primary flex items-center gap-2">

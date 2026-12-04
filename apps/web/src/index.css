@@ -20,6 +20,26 @@ select option {
   .report-preview-content {
     animation: report-content-in 180ms ease-out;
   }
+
+  .workspace-summary-enter {
+    animation: workspace-fade-up 300ms ease-out both;
+  }
+
+  .workspace-payment-enter {
+    animation: workspace-fade-up 260ms ease-out both;
+  }
+
+  .workspace-panel-enter {
+    animation: workspace-panel-in 300ms ease-out both;
+  }
+
+  .workspace-press {
+    transition: transform 140ms ease-out, background-color 140ms ease-out;
+  }
+
+  .workspace-press:active {
+    transform: scale(0.97);
+  }
 }
 
 @keyframes report-overlay-in {
@@ -30,4 +50,14 @@ select option {
 @keyframes report-content-in {
   from { opacity: 0; transform: translate(-50%, calc(-50% + 6px)); }
   to { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+@keyframes workspace-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes workspace-panel-in {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
 }
