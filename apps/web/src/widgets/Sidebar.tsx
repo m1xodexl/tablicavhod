@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -26,7 +26,16 @@ import { cn } from '../shared/ui/primitives';
 export function Sidebar() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const collapsed = useWorkspaceStore((s) => s.sidebarCollapsed);
+  const desktopCollapsed = useWorkspaceStore((s) => s.sidebarCollapsed);
+  const [isNarrow, setIsNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => { setIsNarrow(media.matches); setMobileExpanded(false); };
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const collapsed = isNarrow ? !mobileExpanded : desktopCollapsed;
   const setCollapsed = useWorkspaceStore((s) => s.setSidebarCollapsed);
   const employeeName = useWorkspaceStore((s) => s.employeeName) ?? 'Сотрудник';
   const employeeRole = useWorkspaceStore((s) => s.employeeRole) ?? EmployeeRole.EMPLOYEE;
@@ -195,7 +204,7 @@ export function Sidebar() {
           )}
           <button
             type="button"
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => isNarrow ? setMobileExpanded(!mobileExpanded) : setCollapsed(!collapsed)}
             title={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
             aria-label={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
             className="rounded-[4px] p-1 text-text-muted hover:bg-hover hover:text-text-primary"
@@ -219,6 +228,7 @@ export function Sidebar() {
                     <NavLink
                       key={item.to}
                       to={item.to}
+                      onClick={() => { if (isNarrow) setMobileExpanded(false); }}
                       end={item.to === '/'}
                       title={collapsed ? item.label : undefined}
                       className={({ isActive }) =>

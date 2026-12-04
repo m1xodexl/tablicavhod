@@ -25,6 +25,7 @@ import { LostCaseModal, LostCasePreviewInfo } from './LostCaseModal';
 interface SheetOrderPanelProps {
   order: SheetOrderDto;
   initialTab?: 'info' | 'payments';
+  readOnly?: boolean;
   statuses: OrderStatusConfigDto[];
   sources: OrderSourceConfigDto[];
   accounts: OrderAccountConfigDto[];
@@ -155,7 +156,7 @@ function PhoneBlock({
 
       <div>
         <label className="mb-1 block text-[11px] text-text-muted">ФИО</label>
-        <Input
+        <Input aria-label="ФИО"
           value={phoneFullName}
           onChange={(e) => setPhoneFullName(e.target.value)}
           onBlur={() => {
@@ -173,6 +174,7 @@ function PhoneBlock({
 export function SheetOrderPanel({
   order,
   initialTab = 'info',
+  readOnly = false,
   statuses,
   sources,
   accounts,
@@ -478,7 +480,7 @@ export function SheetOrderPanel({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+      <fieldset disabled={readOnly} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
         {panelTab === 'info' && (
           <>
         {/* Финансовая сводка */}
@@ -522,7 +524,7 @@ export function SheetOrderPanel({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] text-text-muted mb-1">ID заявки (с биржи)</label>
-              <Input
+              <Input aria-label="ID заявки (с биржи)"
                 value={externalId}
                 onChange={(e) => setExternalId(e.target.value)}
                 onBlur={() => {
@@ -535,7 +537,7 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Аккаунт</label>
-              <select
+              <select aria-label="Аккаунт"
                 value={order.accountId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ accountId: e.target.value || null })}
                 className="h-[30px] w-full rounded-[6px] border border-border bg-bg px-2 text-[12px] text-text-primary"
@@ -553,7 +555,7 @@ export function SheetOrderPanel({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Источник</label>
-              <select
+              <select aria-label="Источник"
                 value={order.sourceId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ sourceId: e.target.value || null })}
                 className="h-[30px] w-full rounded-[6px] border border-border bg-bg px-2 text-[12px] text-text-primary"
@@ -568,7 +570,7 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Статус</label>
-              <select
+              <select aria-label="Статус"
                 value={order.statusId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ statusId: e.target.value || null })}
                 className={cn(
@@ -592,7 +594,7 @@ export function SheetOrderPanel({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Telegram</label>
-              <Input
+              <Input aria-label="Telegram"
                 value={telegram}
                 onChange={(e) => setTelegram(e.target.value)}
                 onBlur={() => {
@@ -605,7 +607,7 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Телеграм ID</label>
-              <Input
+              <Input aria-label="Телеграм ID"
                 value={telegramId}
                 onChange={(e) => setTelegramId(e.target.value)}
                 onBlur={() => {
@@ -621,7 +623,7 @@ export function SheetOrderPanel({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Курс</label>
-              <Input
+              <Input aria-label="Курс"
                 value={rate}
                 onChange={(e) => setRate(e.target.value)}
                 onBlur={() => {
@@ -634,7 +636,7 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Сумма заявки (RUB)</label>
-              <Input
+              <Input aria-label="Сумма заявки (RUB)"
                 value={rubAmount}
                 onChange={(e) => setRubAmount(e.target.value)}
                 onBlur={() => {
@@ -648,7 +650,7 @@ export function SheetOrderPanel({
 
           <div>
             <label className="block text-[11px] text-text-muted mb-1">Комментарий</label>
-            <textarea
+            <textarea aria-label="Комментарий"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               onBlur={() => {
@@ -733,7 +735,7 @@ export function SheetOrderPanel({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] text-text-muted">ФИО</label>
-                <Input
+                <Input aria-label="ФИО"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   onBlur={() => {
@@ -805,7 +807,7 @@ export function SheetOrderPanel({
               )}
               <div>
                 <label className="mb-1 block text-[11px] text-text-muted">ФИО</label>
-                <Input
+                <Input aria-label="ФИО"
                   value={newPhoneFullName}
                   onChange={(e) => setNewPhoneFullName(e.target.value)}
                   placeholder="Введите ФИО получателя"
@@ -982,7 +984,7 @@ export function SheetOrderPanel({
                   <div className="grid grid-cols-3 gap-1.5">
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Рубли</label>
-                      <input
+                      <input aria-label="Рубли"
                         defaultValue={p.rubAmount}
                         key={`rub-${p.id}-${p.rubAmount}`}
                         onBlur={(e) => {
@@ -996,7 +998,7 @@ export function SheetOrderPanel({
                     </div>
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Доллары $</label>
-                      <input
+                      <input aria-label="Доллары $"
                         defaultValue={initUsdtDisplay}
                         key={`usdt-${p.id}-${p.usdtAmount}-${p.isAutoUsdt}`}
                         onBlur={(e) => {
@@ -1010,7 +1012,7 @@ export function SheetOrderPanel({
                     </div>
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Площадка</label>
-                      <select
+                      <select aria-label="Площадка"
                         value={p.merchantId ?? ''}
                         onChange={(e) =>
                           updatePaymentMut.mutate({
@@ -1146,13 +1148,13 @@ export function SheetOrderPanel({
           </div>
         </div>
         )}
-      </div>
+      </fieldset>
 
       <div className="px-4 py-3 border-t border-border flex items-center justify-between">
         <Button
           size="sm"
           variant="danger"
-          disabled={deleteOrderMut.isPending}
+          disabled={readOnly || deleteOrderMut.isPending}
           onClick={() => {
             if (window.confirm(`Удалить заявку №${order.dailyNumber}?`)) {
               deleteOrderMut.mutate();

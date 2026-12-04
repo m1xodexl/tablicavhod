@@ -28,7 +28,7 @@ export function EmployeeSelectPage() {
   const [shiftPeriod, setShiftPeriod] = useState<SheetShiftPeriod | null>(null);
   const [password, setPassword] = useState('');
 
-  const { data: employees = [], isLoading, error } = useQuery({
+  const { data: employees = [], isLoading, error, refetch } = useQuery({
     queryKey: ['employees'],
     queryFn: () => api.get<EmployeeDto[]>('/employees'),
   });
@@ -86,9 +86,6 @@ export function EmployeeSelectPage() {
               Внутренний терминал финансового учёта (IN: закупка USDT за RUB)
             </p>
           </div>
-          <span className="rounded-[4px] border border-border bg-elevated px-2 py-0.5 text-[11px] font-medium text-text-secondary">
-            SANDBOX
-          </span>
         </div>
 
         <div className="p-6 space-y-4">
@@ -97,6 +94,7 @@ export function EmployeeSelectPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Поиск сотрудника по имени"
               placeholder="Поиск сотрудника по имени..."
               className="pl-9"
               autoFocus
@@ -105,7 +103,7 @@ export function EmployeeSelectPage() {
 
           {error && (
             <div className="rounded-[6px] border border-danger/40 bg-[var(--danger-muted)] p-3 text-[12px] text-danger">
-              Не удалось загрузить сотрудников. Убедитесь, что Backend (порт 3001) и PostgreSQL запущены.
+              Не удалось загрузить список сотрудников. Проверьте подключение и <button type="button" onClick={() => void refetch()} className="font-semibold underline">попробуйте ещё раз</button>.
             </div>
           )}
 
@@ -182,6 +180,7 @@ export function EmployeeSelectPage() {
                   : `Первый вход: задайте личный пароль для ${selectedEmployee.displayName} (минимум 6 символов)`}
               </div>
               <Input
+                aria-label="Пароль"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
