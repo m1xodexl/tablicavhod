@@ -19,6 +19,8 @@ import { EmployeeRole, ShiftStatus as PrismaShiftStatus } from '@prisma/client';
 import {
   ShiftStatus,
   createEmployeeSchema,
+  employeePasswordSchema,
+  selectEmployeeSchema,
   updateEmployeeSchema,
 } from '@processing/shared';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
@@ -35,19 +37,14 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.module';
 
-const loginEmployeeSchema = z.object({
-  employeeId: z.string().uuid('Некорректный ID сотрудника'),
-  password: z.string().min(1).max(128).optional(),
-  newPassword: z.string().min(6, 'Пароль должен содержать минимум 6 символов').max(128).optional(),
-});
-
 const setPasswordSchema = z.object({
-  password: z.string().min(6, 'Пароль должен содержать минимум 6 символов').max(128),
+  password: employeePasswordSchema,
+  onlyIfUnset: z.boolean().optional(),
 });
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Укажите текущий пароль').max(128),
-  newPassword: z.string().min(6, 'Новый пароль должен содержать минимум 6 символов').max(128),
+  newPassword: employeePasswordSchema,
 });
 
 export function hashEmployeePassword(password: string): string {
@@ -108,7 +105,7 @@ export class EmployeesService {
 
   async selectEmployee(
     employeeId: string,
-    credentials?: { password?: string; newPassword?: string },
+    credentials: { password: string },
   ) {
     const employee = await this.prisma.employee.findUnique({
       where: { id: employeeId },
@@ -124,27 +121,11 @@ export class EmployeesService {
       throw new BadRequestException('Сотрудник не найден или деактивирован');
     }
 
-    if (employee.passwordHash) {
-      if (!credentials?.password || !verifyEmployeePassword(credentials.password, employee.passwordHash)) {
-        throw new UnauthorizedException('Неверный пароль сотрудника');
-      }
-    } else {
-      if (!credentials?.newPassword) {
-        throw new BadRequestException('Для первого входа необходимо задать личный пароль (минимум 6 символов)');
-      }
-      const passwordHash = hashEmployeePassword(credentials.newPassword);
-      await this.prisma.$transaction(async (tx) => {
-        await tx.employee.update({
-          where: { id: employee.id },
-          data: { passwordHash },
-        });
-        await this.audit.log(tx, {
-          employeeId: employee.id,
-          action: 'EMPLOYEE_PASSWORD_INITIALIZED',
-          entityType: 'EMPLOYEE',
-          entityId: employee.id,
-        });
-      });
+    if (!employee.passwordHash) {
+      throw new UnauthorizedException('Пароль ещё не задан. Обратитесь к администратору.');
+    }
+    if (!credentials?.password || !verifyEmployeePassword(credentials.password, employee.passwordHash)) {
+      throw new UnauthorizedException('Неверный пароль сотрудника');
     }
 
     const rawToken = randomBytes(32).toString('hex');
@@ -204,15 +185,16 @@ export class EmployeesService {
     return { loggedOut: true };
   }
 
-  async setEmployeePassword(actorId: string, targetEmployeeId: string, password: string) {
+  async setEmployeePassword(actorId: string, targetEmployeeId: string, password: string, onlyIfUnset = false) {
     const existing = await this.prisma.employee.findUnique({ where: { id: targetEmployeeId } });
-    if (!existing) throw new NotFoundException('Сотрудник не найден');
+    if (!existing || existing.deletedAt) throw new NotFoundException('Сотрудник не найден');
     const passwordHash = hashEmployeePassword(password);
     await this.prisma.$transaction(async (tx) => {
-      await tx.employee.update({
-        where: { id: targetEmployeeId },
+      const updated = await tx.employee.updateMany({
+        where: { id: targetEmployeeId, deletedAt: null, ...(onlyIfUnset ? { passwordHash: null } : {}) },
         data: { passwordHash },
       });
+      if (!updated.count) throw new ConflictException('Профиль уже изменился. Обновите список сотрудников.');
       const activeSessions = await tx.session.findMany({
         where: { employeeId: targetEmployeeId, revokedAt: null },
         select: { id: true },
@@ -228,7 +210,7 @@ export class EmployeesService {
       }
       await this.audit.log(tx, {
         employeeId: actorId,
-        action: 'EMPLOYEE_PASSWORD_RESET',
+        action: existing.passwordHash ? 'EMPLOYEE_PASSWORD_RESET' : 'EMPLOYEE_PASSWORD_INITIALIZED',
         entityType: 'EMPLOYEE',
         entityId: targetEmployeeId,
       });
@@ -239,7 +221,7 @@ export class EmployeesService {
   async changeOwnPassword(auth: AuthenticatedContext, currentPassword: string, newPassword: string) {
     const employee = await this.prisma.employee.findUnique({ where: { id: auth.employeeId } });
     if (!employee) throw new NotFoundException('Сотрудник не найден');
-    if (employee.passwordHash && !verifyEmployeePassword(currentPassword, employee.passwordHash)) {
+    if (!employee.passwordHash || !verifyEmployeePassword(currentPassword, employee.passwordHash)) {
       throw new UnauthorizedException('Текущий пароль указан неверно');
     }
     const passwordHash = hashEmployeePassword(newPassword);
@@ -258,10 +240,12 @@ export class EmployeesService {
     return { updated: true };
   }
 
-  async createEmployee(actorId: string, body: { displayName: string; role: EmployeeRole }) {
-    const created = await this.prisma.$transaction(async (tx) => {
+  async createEmployee(actorId: string, body: z.infer<typeof createEmployeeSchema>) {
+    const passwordHash = hashEmployeePassword(body.password);
+    return this.prisma.$transaction(async (tx) => {
       const emp = await tx.employee.create({
-        data: { displayName: body.displayName, role: body.role },
+        data: { displayName: body.displayName, role: body.role, passwordHash },
+        select: { id: true, displayName: true, role: true, isActive: true },
       });
       await this.audit.log(tx, {
         employeeId: actorId,
@@ -270,9 +254,8 @@ export class EmployeesService {
         entityId: emp.id,
         newData: { displayName: emp.displayName, role: emp.role },
       });
-      return emp;
+      return { ...emp, hasPassword: true };
     });
-    return created;
   }
 
   async archiveEmployee(actorId: string, id: string) {
@@ -310,6 +293,7 @@ export class EmployeesService {
       const updated = await tx.employee.update({
         where: { id },
         data: patch,
+        omit: { passwordHash: true },
       });
       if (patch.role === EmployeeRole.ADMIN || patch.role === EmployeeRole.TECH_ADMIN) {
         const now = new Date();
@@ -360,11 +344,8 @@ export class EmployeesController {
   }
 
   @Post('select')
-  select(@Body(new ZodValidationPipe(loginEmployeeSchema)) body: z.infer<typeof loginEmployeeSchema>) {
-    return this.employees.selectEmployee(body.employeeId, {
-      password: body.password,
-      newPassword: body.newPassword,
-    });
+  select(@Body(new ZodValidationPipe(selectEmployeeSchema)) body: z.infer<typeof selectEmployeeSchema>) {
+    return this.employees.selectEmployee(body.employeeId, { password: body.password });
   }
 
   @UseGuards(SessionGuard)
@@ -390,7 +371,7 @@ export class EmployeesController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(setPasswordSchema)) body: z.infer<typeof setPasswordSchema>,
   ) {
-    return this.employees.setEmployeePassword(auth.employeeId, id, body.password);
+    return this.employees.setEmployeePassword(auth.employeeId, id, body.password, body.onlyIfUnset);
   }
 
   @UseGuards(SessionGuard, RolesGuard)
@@ -398,7 +379,7 @@ export class EmployeesController {
   @Post()
   create(
     @CurrentEmployee() auth: AuthenticatedContext,
-    @Body(new ZodValidationPipe(createEmployeeSchema)) body: { displayName: string; role: EmployeeRole },
+    @Body(new ZodValidationPipe(createEmployeeSchema)) body: z.infer<typeof createEmployeeSchema>,
   ) {
     return this.employees.createEmployee(auth.employeeId, body);
   }

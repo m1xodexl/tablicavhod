@@ -4,14 +4,14 @@ const { PrismaClient } = require('@prisma/client');
 async function main() {
   const name = process.env.BOOTSTRAP_ADMIN_NAME?.trim();
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
-  if (!name || !password || password.length < 6 || password.length > 128) {
+  if (!name || !password?.trim() || password.length < 6 || password.length > 128) {
     throw new Error('Укажите имя администратора и пароль длиной от 6 до 128 символов.');
   }
 
   const prisma = new PrismaClient();
   try {
     const existing = await prisma.employee.findFirst({
-      where: { role: { in: ['ADMIN', 'TECH_ADMIN'] }, isActive: true, deletedAt: null },
+      where: { role: { in: ['ADMIN', 'TECH_ADMIN'] }, isActive: true, deletedAt: null, passwordHash: { not: null } },
       select: { id: true },
     });
     if (existing) throw new Error('Активный администратор уже существует. Создание отменено.');

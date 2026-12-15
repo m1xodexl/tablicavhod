@@ -50,17 +50,15 @@ export function EmployeeSelectPage() {
       empId,
       startShift,
       pwd,
-      hasPwd,
     }: {
       empId: string;
       startShift: boolean;
       pwd: string;
-      hasPwd: boolean;
     }) => {
       queryClient.clear();
       const auth = await api.post<{ sessionToken: string; employee: EmployeeDto }>(
         '/employees/select',
-        hasPwd ? { employeeId: empId, password: pwd } : { employeeId: empId, newPassword: pwd },
+        { employeeId: empId, password: pwd },
       );
       setSession(
         auth.sessionToken,
@@ -89,7 +87,8 @@ export function EmployeeSelectPage() {
 
   const selectedEmployee = employees.find((e) => e.id === selectedId) ?? null;
 
-  const previousShift = selectedEmployee?.activeShiftStartedAt && isShiftPeriodOver(selectedEmployee.activeShiftStartedAt, now);
+  const canSignIn = selectedEmployee?.hasPassword === true;
+  const previousShift = canSignIn && selectedEmployee?.activeShiftStartedAt && isShiftPeriodOver(selectedEmployee.activeShiftStartedAt, now);
   const isAdmin =
     selectedEmployee?.role === EmployeeRole.ADMIN ||
     selectedEmployee?.role === EmployeeRole.TECH_ADMIN;
@@ -217,29 +216,32 @@ export function EmployeeSelectPage() {
                 Выберите своё имя в списке, чтобы войти в «Таблицу Входа».
               </p>
             )}
-            {selectedEmployee && (
+            {selectedEmployee && !canSignIn && (
+              <div className="space-y-3" role="status">
+                <p className="text-[13px] text-text-secondary">
+                  Для профиля «{selectedEmployee.displayName}» ещё нет пароля. Обратитесь к администратору.
+                </p>
+                <Button size="sm" onClick={() => void refetch()}>Обновить список</Button>
+              </div>
+            )}
+            {selectedEmployee && canSignIn && (
               <div className="space-y-2">
-                <div className="text-[12px] font-medium text-text-primary">
-                  {selectedEmployee.hasPassword
-                    ? `Пароль для входа (${selectedEmployee.displayName})`
-                    : `Первый вход: задайте личный пароль для ${selectedEmployee.displayName} (минимум 6 символов)`}
-                </div>
+                <label htmlFor="login-password" className="block text-[12px] font-medium text-text-primary">
+                  Пароль для входа ({selectedEmployee.displayName})
+                </label>
                 <Input
+                  id="login-password"
                   aria-label="Пароль"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={
-                    selectedEmployee.hasPassword
-                      ? 'Введите пароль...'
-                      : 'Новый пароль (мин. 6 символов)...'
-                  }
-                  autoComplete={selectedEmployee.hasPassword ? 'current-password' : 'new-password'}
+                  placeholder="Введите пароль..."
+                  autoComplete="current-password"
                 />
               </div>
             )}
 
-            {selectedEmployee && !isAdmin && selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT && <CurrentPeriod />}
+            {canSignIn && !isAdmin && selectedEmployee?.shiftStatus === ShiftStatus.NOT_IN_SHIFT && <CurrentPeriod />}
             {previousShift && selectedEmployee?.activeShiftStartedAt && (
               <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
                 Смена от {formatDateTime(selectedEmployee.activeShiftStartedAt, 'Europe/Moscow', 'datetime')} МСК ещё открыта.
@@ -247,22 +249,17 @@ export function EmployeeSelectPage() {
               </div>
             )}
 
-            {selectedEmployee && (
+            {selectedEmployee && canSignIn && (
               <div className="login-actions">
                 {!previousShift && <Button
                   variant={isAdmin ? 'primary' : 'secondary'}
-                  disabled={
-                    !selectedEmployee ||
-                    enterMutation.isPending ||
-                    (selectedEmployee.hasPassword ? password.length === 0 : password.length < 6)
-                  }
+                  disabled={enterMutation.isPending || !password}
                   onClick={() =>
                     selectedEmployee &&
                     enterMutation.mutate({
                       empId: selectedEmployee.id,
                       startShift: false,
                       pwd: password,
-                      hasPwd: Boolean(selectedEmployee.hasPassword),
                     })
                   }
                 >
@@ -271,20 +268,13 @@ export function EmployeeSelectPage() {
                 {!isAdmin && (
                   <Button
                     variant="primary"
-                    disabled={
-                      !selectedEmployee ||
-                      enterMutation.isPending ||
-                      (selectedEmployee.hasPassword
-                        ? password.length === 0
-                        : password.length < 6)
-                    }
+                    disabled={enterMutation.isPending || !password}
                     onClick={() =>
                       selectedEmployee &&
                       enterMutation.mutate({
                         empId: selectedEmployee.id,
                         startShift: selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT,
                         pwd: password,
-                        hasPwd: Boolean(selectedEmployee.hasPassword),
                       })
                     }
                   >

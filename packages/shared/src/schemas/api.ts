@@ -21,12 +21,19 @@ const nonNegativeDecimal = decimalInput.refine(
   'Должно быть неотрицательным числом',
 );
 
+export const employeePasswordSchema = z.string({ required_error: 'Укажите пароль' })
+  .min(6, 'Пароль должен содержать минимум 6 символов')
+  .max(128, 'Пароль должен содержать не более 128 символов')
+  .refine(value => value.trim().length > 0, 'Пароль не может состоять только из пробелов');
+
 export const selectEmployeeSchema = z.object({
   employeeId: z.string().uuid('Некорректный идентификатор сотрудника'),
+  password: z.string({ required_error: 'Введите пароль' }).min(1, 'Введите пароль').max(128),
 });
 
 export const createEmployeeSchema = z.object({
-  displayName: z.string().min(2).max(80),
+  displayName: z.string().trim().min(2).max(80),
+  password: employeePasswordSchema,
   role: z.nativeEnum(EmployeeRole).default(EmployeeRole.EMPLOYEE),
 });
 

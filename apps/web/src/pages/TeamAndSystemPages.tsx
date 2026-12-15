@@ -6,6 +6,7 @@ import {
   EMPLOYEE_ROLE_LABELS,
   EmployeeDto,
   EmployeeRole,
+  employeePasswordSchema,
   PaginatedResponse,
   SHIFT_STATUS_LABELS,
   ShiftStatus,
@@ -22,26 +23,13 @@ export function EmployeesPage() {
   const isAdmin = (myRole === EmployeeRole.ADMIN || myRole === EmployeeRole.TECH_ADMIN);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [dialog, setDialog] = useState<'create' | EmployeeDto | null>(null);
   const [employeeToRemove, setEmployeeToRemove] = useState<EmployeeDto | null>(null);
   const myId = useWorkspaceStore((s) => s.employeeId);
-  const [name, setName] = useState('');
-  const [role, setRole] = useState<EmployeeRole>(EmployeeRole.EMPLOYEE);
 
   const { data: employees = [] } = useQuery({
     queryKey: ['employees', 'all'],
     queryFn: () => api.get<EmployeeDto[]>('/employees/all'),
-  });
-
-  const createMut = useMutation({
-    mutationFn: () => api.post('/employees', { displayName: name, role }),
-    onSuccess: () => {
-      setCreateOpen(false);
-      setName('');
-      void queryClient.invalidateQueries({ queryKey: ['employees'] });
-      pushToast({ title: 'Сотрудник добавлен', variant: 'success' });
-    },
-    onError: (e: Error) => pushToast({ title: 'Ошибка', description: e.message, variant: 'danger' }),
   });
 
   const updateMut = useMutation({
@@ -73,7 +61,7 @@ export function EmployeesPage() {
           <p className="text-[12px] text-text-secondary">Управление командой и правами доступа</p>
         </div>
         {isAdmin && (
-          <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+          <Button variant="primary" size="sm" onClick={() => setDialog('create')}>
             <Plus className="h-3.5 w-3.5" />
             Добавить сотрудника
           </Button>
@@ -131,6 +119,15 @@ export function EmployeesPage() {
                   <span className={e.isActive ? 'text-success' : 'text-text-muted'}>
                     {e.isActive ? 'Активен' : 'Отключён'}
                   </span>
+                  {isAdmin && e.hasPassword === false && (
+                    <button
+                      type="button"
+                      className="mt-1 block rounded-sm text-[12px] font-semibold text-accent hover:underline"
+                      onClick={() => setDialog(e)}
+                    >
+                      Задать пароль
+                    </button>
+                  )}
                 </td>
                 {isAdmin && (
                   <td className="px-3 py-2.5 text-right">
@@ -168,29 +165,90 @@ export function EmployeesPage() {
         </div>
       </Modal>
 
-      <Modal open={createOpen} onOpenChange={setCreateOpen} title="Новый сотрудник">
-        <div className="space-y-3 text-[12px]">
-          <div>
-            <label className="block text-text-secondary mb-1">Имя</label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div>
-            <label className="block text-text-secondary mb-1">Роль</label>
-            <select value={role} onChange={(e) => setRole(e.target.value as EmployeeRole)} className="h-[34px] w-full rounded-md border border-border bg-surface px-2">
-              {Object.values(EmployeeRole).map((r) => (
-                <option key={r} value={r}>{EMPLOYEE_ROLE_LABELS[r]}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>Отмена</Button>
-            <Button variant="primary" disabled={!name.trim() || createMut.isPending} onClick={() => createMut.mutate()}>
-              Создать
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      {isAdmin && dialog && (
+        <EmployeeAccessDialog employee={dialog === 'create' ? null : dialog} onClose={() => setDialog(null)} />
+      )}
     </div>
+  );
+}
+
+function EmployeeAccessDialog({ employee, onClose }: { employee: EmployeeDto | null; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const pushToast = useWorkspaceStore((s) => s.pushToast);
+  const [name, setName] = useState('');
+  const [role, setRole] = useState<EmployeeRole>(EmployeeRole.EMPLOYEE);
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const passwordValid = employeePasswordSchema.safeParse(password).success;
+  const mismatch = confirmation.length > 0 && password !== confirmation;
+  const canSave = (employee || name.trim().length >= 2) && passwordValid && password === confirmation;
+  const save = useMutation({
+    mutationFn: () => employee
+      ? api.post(`/employees/${employee.id}/password`, { password, onlyIfUnset: true })
+      : api.post('/employees', { displayName: name.trim(), role, password }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['employees'] });
+      void queryClient.invalidateQueries({ queryKey: ['employees-list-filter'] });
+      pushToast({ title: employee ? 'Пароль задан' : 'Сотрудник добавлен', variant: 'success' });
+      onClose();
+    },
+    onError: (error: Error) => pushToast({ title: 'Не удалось сохранить', description: error.message, variant: 'danger' }),
+  });
+
+  return (
+    <Modal
+      open
+      onOpenChange={open => { if (!open && !save.isPending) onClose(); }}
+      title={employee ? 'Задать пароль' : 'Новый сотрудник'}
+      description={employee ? `Профиль · ${employee.displayName}` : 'Сотрудник войдёт с паролем, который вы ему выдадите.'}
+      maxWidth="max-w-md"
+    >
+      <form className="space-y-4 text-[13px]" onSubmit={event => {
+        event.preventDefault();
+        if (canSave && !save.isPending) save.mutate();
+      }}>
+        {!employee && (
+          <>
+            <div>
+              <label htmlFor="employee-name" className="mb-1.5 block text-text-secondary">Имя</label>
+              <Input id="employee-name" required minLength={2} maxLength={80} autoComplete="off"
+                value={name} onChange={event => setName(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="employee-role" className="mb-1.5 block text-text-secondary">Роль</label>
+              <select id="employee-role" value={role} onChange={event => setRole(event.target.value as EmployeeRole)}
+                className="h-9 w-full rounded-md border border-border bg-bg px-2">
+                {Object.values(EmployeeRole).map(r => (
+                  <option key={r} value={r}>{EMPLOYEE_ROLE_LABELS[r]}</option>
+                ))}
+              </select>
+            </div>
+          </>
+        )}
+        <div>
+          <label htmlFor="employee-password" className="mb-1.5 block text-text-secondary">Пароль для входа</label>
+          <Input id="employee-password" required type="password" autoComplete="new-password"
+            minLength={6} maxLength={128} value={password} onChange={event => setPassword(event.target.value)}
+            aria-describedby="employee-password-hint" />
+          <p id="employee-password-hint" className="mt-1 text-[12px] text-text-muted">
+            {password && !password.trim() ? 'Пароль не может состоять только из пробелов' : 'От 6 до 128 символов'}
+          </p>
+        </div>
+        <div>
+          <label htmlFor="employee-password-repeat" className="mb-1.5 block text-text-secondary">Повторите пароль</label>
+          <Input id="employee-password-repeat" required type="password" autoComplete="new-password"
+            minLength={6} maxLength={128} value={confirmation} onChange={event => setConfirmation(event.target.value)}
+            aria-invalid={mismatch} aria-describedby={mismatch ? 'employee-password-error' : undefined} />
+          {mismatch && <p id="employee-password-error" role="alert" className="mt-1 text-[12px] text-danger">Пароли не совпадают</p>}
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" disabled={save.isPending} onClick={onClose}>Отмена</Button>
+          <Button type="submit" variant="primary" disabled={!canSave || save.isPending}>
+            {save.isPending ? 'Сохранение…' : employee ? 'Задать пароль' : 'Создать'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
