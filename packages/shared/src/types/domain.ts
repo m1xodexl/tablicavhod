@@ -288,6 +288,7 @@ export interface PaginatedResponse<T> {
 }
 
 export interface LostPaymentItemDto {
+  lostAt?: string;
   id: string;
   sheetOrderId: string;
   orderNumber: number;

@@ -46,6 +46,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.module';
 import { EmployeesModule, EmployeesService } from '../employees/employees.module';
+import { WorkToolsController } from './work-tools.controller';
 import { ShiftsModule, ShiftsService } from '../shifts/shifts.module';
 
 const rubDecimalStr = (msg = 'Сумма в рублях должна содержать не более 2 знаков после запятой') =>
@@ -449,7 +450,7 @@ export class SheetOrdersService {
       if (query.dateTo) {
         createdAtFilter.lte = parseCalendarDateBoundary(query.dateTo, true, tz);
       }
-      where.createdAt = createdAtFilter;
+      where.AND = [{ OR: [{ lostAt: createdAtFilter }, { lostAt: null, createdAt: createdAtFilter }] }];
     }
 
     if (query.search?.trim()) {
@@ -519,6 +520,7 @@ export class SheetOrdersService {
         sheetOrderId: p.sheetOrderId,
         orderNumber: p.sheetOrder.orderNumber,
         dailyNumber: p.sheetOrder.dailyNumber,
+        lostAt: p.lostAt?.toISOString(),
         externalId: p.sheetOrder.externalId ?? null,
         dailyDate: p.sheetOrder.dailyDate,
         employeeId: p.sheetOrder.employeeId,
@@ -568,8 +570,8 @@ export class SheetOrdersService {
       if (payment.status !== SheetPaymentStatus.LOST) {
         throw new BadRequestException('Платёж уже не является потеряшкой');
       }
-      await tx.sheetPayment.update({
-        where: { id: paymentId },
+      const changed = await tx.sheetPayment.updateMany({
+        where: { id: paymentId, status: 'LOST' },
         data: {
           ...(body.platformOrderId !== undefined
             ? { platformOrderId: body.platformOrderId?.trim() || null }
@@ -577,6 +579,7 @@ export class SheetOrdersService {
           ...(body.comment !== undefined ? { comment: body.comment?.trim() || null } : {}),
         },
       });
+      if (!changed.count) throw new ConflictException('Потеряшка уже закрыта');
       await this.audit.log(tx, {
         employeeId: auth.employeeId,
         action: 'LOST_PAYMENT_CASE_UPDATED',
@@ -627,7 +630,7 @@ export class SheetOrdersService {
       if (!payment) throw new NotFoundException('Платёж не найден');
       const changed = await tx.sheetPayment.updateMany({
         where: { id: paymentId, status: SheetPaymentStatus.LOST },
-        data: { status: SheetPaymentStatus.PAID },
+        data: { status: SheetPaymentStatus.PAID, lostAt: null },
       });
       if (changed.count !== 1) throw new ConflictException('Потеряшка уже закрыта');
       await tx.lostPaymentClosure.create({
@@ -1232,41 +1235,26 @@ export class SheetOrdersService {
   }
 
   async remove(auth: AuthenticatedContext, id: string) {
-    const existing = await this.prisma.sheetOrder.findUnique({
-      where: { id },
-      include: { shift: { select: { status: true } } },
-    });
-    if (!existing) throw new NotFoundException('Заявка не найдена');
-    this.assertOrderEditable(auth, existing);
-
-    await this.prisma.$transaction(async (tx) => {
+    const owner = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sheet_orders WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.sheetOrder.findUnique({
+        where: { id }, include: { shift: { select: { status: true } }, phones: true, payments: true },
+      });
+      if (!row) throw new NotFoundException('Заявка не найдена');
+      this.assertOrderEditable(auth, row);
+      const { shift: _shift, ...payload } = row;
+      await tx.deletedSheetItem.create({ data: {
+        kind: 'ORDER', employeeId: row.employeeId, shiftId: row.shiftId, orderId: id,
+        orderNumber: row.orderNumber, amount: row.rubAmount, payload: JSON.parse(JSON.stringify(payload)),
+      } });
       await tx.sheetOrder.delete({ where: { id } });
-      if (existing.dailyDate) {
-        const sameDay = await tx.sheetOrder.findMany({
-          where: { dailyDate: existing.dailyDate, employeeId: existing.employeeId },
-          orderBy: [{ createdAt: 'asc' }, { orderNumber: 'asc' }],
-          select: { id: true, dailyNumber: true },
-        });
-        for (let i = 0; i < sameDay.length; i++) {
-          const item = sameDay[i]!;
-          if (item.dailyNumber !== i + 1) {
-            await tx.sheetOrder.update({
-              where: { id: item.id },
-              data: { dailyNumber: i + 1 },
-            });
-          }
-        }
-      }
+      await this.audit.log(tx, {
+        employeeId: auth.employeeId, action: 'SHEET_ORDER_DELETED', entityType: 'SheetOrder',
+        entityId: id, previousData: { orderNumber: row.orderNumber, rubAmount: row.rubAmount.toString() },
+      });
+      return row.employeeId;
     });
-
-    await this.audit.log(this.prisma, {
-      employeeId: auth.employeeId,
-      action: 'SHEET_ORDER_DELETED',
-      entityType: 'SheetOrder',
-      entityId: id,
-      previousData: { orderNumber: existing.orderNumber, rubAmount: existing.rubAmount.toString() },
-    });
-    this.emitChange(id, existing.employeeId);
+    this.emitChange(id, owner, undefined, true);
     return { deleted: true };
   }
 
@@ -1490,6 +1478,7 @@ export class SheetOrdersService {
           rate,
           usdtAmount: paymentUsdt,
           isAutoUsdt: false,
+          lostAt: body.status === 'LOST' ? new Date() : null,
           status: (body.status as SheetPaymentStatus | undefined) ?? SheetPaymentStatus.PAID,
           coefficient,
           effectiveUsdt,
@@ -1584,6 +1573,13 @@ export class SheetOrdersService {
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
+      if (body.status !== undefined) {
+        const transition = await tx.sheetPayment.updateMany({
+          where: { id: paymentId, status: payment.status },
+          data: { status: body.status, ...(body.status === payment.status ? {} : { lostAt: body.status === 'LOST' ? new Date() : null }) },
+        });
+        if (transition.count !== 1) throw new ConflictException('Статус платежа уже изменился. Обновите заявку.');
+      }
       if (payment.status === SheetPaymentStatus.LOST && body.status === SheetPaymentStatus.PAID) {
         const isAdmin = auth.role === EmployeeRole.ADMIN || auth.role === EmployeeRole.TECH_ADMIN;
         const shift = isAdmin ? null : await tx.shift.findFirst({ where: { employeeId: auth.employeeId, status: { in: [ShiftStatus.WORKING, ShiftStatus.ON_BREAK] } }, select: { id: true } });
@@ -1610,7 +1606,7 @@ export class SheetOrdersService {
           rate: nextRate,
           usdtAmount: nextUsdt,
           isAutoUsdt: false,
-          ...(body.status !== undefined ? { status: body.status as SheetPaymentStatus } : {}),
+
           coefficient,
           effectiveUsdt,
           merchantId,
@@ -1667,7 +1663,11 @@ export class SheetOrdersService {
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
-      await tx.sheetPayment.delete({ where: { id: paymentId } });
+      const deleted = await tx.sheetPayment.delete({ where: { id: paymentId } });
+      await tx.deletedSheetItem.create({ data: {
+        kind: 'PAYMENT', employeeId: order.employeeId, shiftId: order.shiftId, orderId,
+        orderNumber: order.orderNumber, amount: deleted.rubAmount, payload: JSON.parse(JSON.stringify(deleted)),
+      } });
       await this.audit.log(tx, {
         employeeId: auth.employeeId,
         action: 'SHEET_PAYMENT_DELETED',
@@ -1684,7 +1684,7 @@ export class SheetOrdersService {
       return this.recalculateOrderPaymentsTx(tx, orderId);
     });
 
-    this.emitChange(orderId, updatedOrder.employeeId, paymentId);
+    this.emitChange(orderId, updatedOrder.employeeId, paymentId, true);
     return { order: mapOrder(updatedOrder) };
   }
 
@@ -1700,6 +1700,65 @@ export class SheetOrdersService {
       select: { id: true, displayName: true },
     });
     return new Map(emps.map((e) => [e.id, e.displayName]));
+  }
+
+  async trash(auth: AuthenticatedContext) {
+    const personal = auth.role === EmployeeRole.EMPLOYEE;
+    const shift = personal ? await this.prisma.shift.findFirst({
+      where: { employeeId: auth.employeeId, status: { in: ['WORKING', 'ON_BREAK'] } },
+    }) : null;
+    if (personal && (!shift || isShiftPeriodOver(shift.startedAt))) return [];
+    const items = await this.prisma.deletedSheetItem.findMany({
+      where: shift ? { employeeId: auth.employeeId, shiftId: shift.id } : {},
+      select: { id: true, kind: true, amount: true, orderNumber: true, employeeId: true, deletedAt: true },
+      orderBy: { deletedAt: 'desc' },
+    });
+    const owners = await this.prisma.employee.findMany({
+      where: { id: { in: [...new Set(items.map(x => x.employeeId))] } }, select: { id: true, displayName: true },
+    });
+    const names = new Map(owners.map(e => [e.id, e.displayName]));
+    return items.map(x => ({ ...x, employeeName: names.get(x.employeeId) }));
+  }
+
+  async restore(auth: AuthenticatedContext, id: string) {
+    const item = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM deleted_sheet_items WHERE id = ${id}::uuid FOR UPDATE`;
+      const row = await tx.deletedSheetItem.findUnique({ where: { id } });
+      if (!row) throw new ConflictException('Эта запись уже восстановлена');
+      if (auth.role === EmployeeRole.EMPLOYEE) {
+        if (row.employeeId !== auth.employeeId || !row.shiftId) throw new ForbiddenException('Можно восстановить только свои записи в активной смене');
+        await this.lockReceivingShift(tx, row.shiftId, auth.employeeId);
+      }
+      if (row.kind === 'ORDER') {
+        const { phones, payments, ...order } = row.payload as unknown as Prisma.SheetOrderUncheckedCreateInput & {
+          phones: Prisma.SheetOrderPhoneCreateManyInput[]; payments: Prisma.SheetPaymentCreateManyInput[];
+        };
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${row.employeeId + ':' + (row.shiftId ?? order.dailyDate)}))`;
+        const scope = row.shiftId ? { shiftId: row.shiftId } : { employeeId: row.employeeId, dailyDate: order.dailyDate };
+        if (await tx.sheetOrder.findFirst({ where: { ...scope, dailyNumber: order.dailyNumber } })) {
+          const max = await tx.sheetOrder.aggregate({ where: scope, _max: { dailyNumber: true } });
+          order.dailyNumber = (max._max.dailyNumber ?? 0) + 1;
+        }
+        await tx.sheetOrder.create({ data: order });
+        if (phones.length) await tx.sheetOrderPhone.createMany({ data: phones });
+        if (payments.length) await tx.sheetPayment.createMany({ data: payments });
+      } else {
+        await tx.$queryRaw`SELECT id FROM sheet_orders WHERE id = ${row.orderId}::uuid FOR UPDATE`;
+        const parent = await tx.sheetOrder.findUnique({ where: { id: row.orderId } });
+        if (!parent) throw new ConflictException('Сначала восстановите саму заявку');
+        if (parent.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан. Сначала сверьте сумму с получателем.');
+        await tx.sheetPayment.create({ data: row.payload as unknown as Prisma.SheetPaymentUncheckedCreateInput });
+        await this.recalculateOrderPaymentsTx(tx, row.orderId);
+      }
+      await tx.deletedSheetItem.delete({ where: { id } });
+      await this.audit.log(tx, {
+        employeeId: auth.employeeId, action: row.kind === 'ORDER' ? 'SHEET_ORDER_RESTORED' : 'SHEET_PAYMENT_RESTORED',
+        entityType: 'SheetOrder', entityId: row.orderId, newData: { orderNumber: row.orderNumber },
+      });
+      return row;
+    });
+    this.emitChange(item.orderId, item.employeeId, undefined, true);
+    return { restored: true };
   }
 
   async listHandovers(auth: AuthenticatedContext, includeClaimed = false) {
@@ -2119,6 +2178,15 @@ export class SheetOrdersController {
     return this.service.streamEvents(auth);
   }
 
+  @Get('trash')
+  trash(@CurrentEmployee() auth: AuthenticatedContext) { return this.service.trash(auth); }
+
+  @Post('trash/:id/restore')
+  restore(@CurrentEmployee() auth: AuthenticatedContext, @Param('id') id: string) {
+    if (!z.string().uuid().safeParse(id).success) throw new BadRequestException('Некорректный номер записи');
+    return this.service.restore(auth, id);
+  }
+
   @Get('handovers')
   listHandovers(
     @CurrentEmployee() auth: AuthenticatedContext,
@@ -2328,7 +2396,7 @@ export class SheetOrdersController {
 
 @Module({
   imports: [EmployeesModule, ShiftsModule],
-  controllers: [SheetOrdersController],
+  controllers: [SheetOrdersController, WorkToolsController],
   providers: [SheetOrdersService],
   exports: [SheetOrdersService],
 })

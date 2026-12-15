@@ -10,7 +10,7 @@ describe('Закрытие потеряшки', () => {
     };
     const service = new SheetOrdersService({ $transaction: (fn: any) => fn(tx) } as any, { log: vi.fn() } as any);
     await expect(service.closeLostPayment({ sessionId: 's', employeeId: 'worker', employeeName: 'Сотрудник', role: 'EMPLOYEE' } as any, 'payment')).resolves.toEqual({ closed: true });
-    expect(tx.sheetPayment.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'PAID' } }));
+    expect(tx.sheetPayment.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'payment', status: 'LOST' }, data: { status: 'PAID', lostAt: null } }));
     expect(tx.lostPaymentClosure.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ rubAmount: '1000.00', usdtAmount: '10.0000', shiftId: 'shift', closedById: 'worker' }) }));
     tx.sheetPayment.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.closeLostPayment({ sessionId: 's', employeeId: 'worker', employeeName: 'Сотрудник', role: 'EMPLOYEE' } as any, 'payment')).rejects.toThrow('уже закрыта');

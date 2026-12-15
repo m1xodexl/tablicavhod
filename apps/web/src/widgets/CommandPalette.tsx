@@ -11,6 +11,9 @@ const QUICK_ROUTES = [
   { label: 'Заявки сотрудников', path: '/team-sheet' },
   { label: 'Передачки', path: '/handovers' },
   { label: 'Потеряшки', path: '/lost-payments' },
+  { label: 'Движения', path: '/movements' },
+  { label: 'Корзина', path: '/trash' },
+  { label: 'Итоги дня', path: '/daily' },
   { label: 'Финансы', path: '/finance' },
   { label: 'Справочники', path: '/dictionaries' },
   { label: 'Сотрудники', path: '/employees' },
@@ -38,6 +41,7 @@ export function CommandPalette() {
   }, [open, setOpen]);
 
   const filteredRoutes = QUICK_ROUTES.filter((route) =>
+    (role !== EmployeeRole.EMPLOYEE || ['/', '/handovers', '/lost-payments', '/movements', '/trash'].includes(route.path)) &&
     (route.path !== '/team-sheet' || role === EmployeeRole.TEAM_LEAD) &&
     (role === EmployeeRole.ADMIN || role === EmployeeRole.TECH_ADMIN || !['/shift-reports', '/audit'].includes(route.path)) &&
     route.label.toLowerCase().includes(query.trim().toLowerCase()),

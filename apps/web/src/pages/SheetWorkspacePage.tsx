@@ -1,3 +1,4 @@
+import { OrderElapsed } from '../widgets/Elapsed';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -765,7 +766,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const ordersWithPayments = orders.filter((o) => o.payments.length > 0);
   const allPaymentsExpanded =
     ordersWithPayments.length > 0 && ordersWithPayments.every((o) => expandedPaymentOrderIds[o.id]);
-  const tableColCount = isManager ? 18 : 17;
+  const tableColCount = 18;
 
   const filterCount = [accountId, sourceId, statusId, employeeId, isManager && shiftScope === 'current'].filter(Boolean).length;
 
@@ -1079,7 +1080,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 variant="secondary"
                 onClick={toggleAllPayments}
                 title="Свернуть или развернуть все платежи под строками"
-                className={cn('h-9', isManager ? 'hidden lg:inline-flex' : 'hidden md:inline-flex')}
+                className={cn('h-9', 'hidden lg:inline-flex')}
               >
                 {allPaymentsExpanded ? (
                   <ChevronsDownUp className="w-3.5 h-3.5 text-accent" />
@@ -1176,12 +1177,12 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
 
         {/* Основная интерактивная таблица в стиле финтех-терминала (адаптирована под ширину экрана) */}
         <div className="sheet-rows flex-1 overflow-auto bg-bg">
-          <div className={cn('space-y-2', isManager ? 'lg:hidden' : 'md:hidden')}>
+          <div className="space-y-2 lg:hidden">
             {isLoading ? <p className="p-4 text-sm text-text-muted">Загрузка заявок…</p> : orders.length === 0 ? <p className="p-4 text-sm text-text-muted">Заявок по выбранным фильтрам нет.</p> : orders.map((order) => (
               <article key={order.id} className="rounded-lg border border-border bg-surface p-3">
                 <button type="button" onClick={() => openOrder(order.id, 'info')} className="w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded">
                   <span className="flex items-start justify-between gap-2"><strong>Заявка №{visibleNumber(order)}</strong><span className={cn("rounded-full border px-2 py-0.5 text-xs", getDictBadgeClass(order.statusColor))}>{order.statusName ?? 'Без статуса'}</span></span>
-                  <span className="mt-1 block break-all text-xs text-accent">{order.externalId || 'ID не указан'}</span>
+                  <OrderElapsed order={order} /><span className="mt-1 block break-all text-xs text-accent">{order.externalId || 'ID не указан'}</span>
                   {isManager && <span className="mt-1 block text-xs text-text-secondary">{order.employeeName}</span>}
                   <span className="mt-2 block break-words text-sm">{order.fullName || 'ФИО не указано'}</span>
                   <span className="mobile-totals">
@@ -1243,7 +1244,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         openOrder(order.id, 'info');
                       }} className="cursor-pointer align-top hover:bg-hover transition-colors">
                         <td className="px-2 py-3">
-                          <button type="button" onClick={() => openOrder(order.id, 'info')} className="font-semibold text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Открыть заявку №${visibleNumber(order)}`}>№{visibleNumber(order)}</button>
+                          <button type="button" onClick={() => openOrder(order.id, 'info')} className="font-semibold text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Открыть заявку №${visibleNumber(order)}`}>№{visibleNumber(order)}</button><OrderElapsed order={order} />
                           {order.externalId && <div className="mt-1 break-all font-mono text-[11px] text-text-secondary" title={order.externalId}>{order.externalId}</div>}
                           <div className="mt-1 break-words text-[11px] text-text-secondary">{order.employeeName}</div>
                         </td>
@@ -1286,13 +1287,13 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               </table>
             </div>
           )}
-          <div className={cn('order-grid rounded-lg border border-border bg-surface overflow-x-auto', isManager ? (compactView ? 'hidden' : 'hidden lg:block') : 'hidden md:block')}>
-          <table className={cn("data-grid full-orders w-full table-fixed border-collapse text-[12px]", isManager ? "manager-orders" : "min-w-[1560px]")}>
+          <div className={cn('order-grid rounded-lg border border-border bg-surface overflow-x-auto', isManager && compactView ? 'hidden' : 'hidden lg:block')}>
+          <table className="data-grid full-orders w-full table-fixed border-collapse text-[12px] manager-orders">
             <thead className="sticky top-0 z-10 bg-elevated/95 border-b border-border text-[11px] font-medium text-text-secondary">
               <tr>
                 <th data-field="number" className="px-1 py-2 text-center w-[32px]" title={useGlobalNumber ? "Сквозной номер заявки" : "Номер заявки в смене"}>№</th>
                 <th data-field="external" className="px-1 py-2 text-left w-[120px]">ID</th>
-                {isManager && <th data-field="employee" className="px-1 py-2 text-left w-[115px]">Сотрудник</th>}
+                <th data-field="employee" className="px-1 py-2 text-left w-[115px]">{isManager ? "Сотрудник" : "В работе"}</th>
                 <th data-field="account" className="px-1 py-2 text-left w-[116px]">Аккаунт</th>
                 <th data-field="source" className="px-1 py-2 text-left w-[92px]">Источник</th>
                 <th data-field="telegram" className="px-1 py-2 text-left w-[80px]">ТГ / ID</th>
@@ -1372,7 +1373,9 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                             patchOrderMut.mutate({ id: order.id, patch: { externalId: val } })
                           }
                         />
+                      {isManager && <OrderElapsed order={order} />}
                       </td>
+                      {!isManager && <td data-field="employee"><OrderElapsed order={order} /></td>}
                       {isManager && (
                         <td data-field="employee" className="px-1 py-2">
                           <div className="truncate text-[12px] text-text-primary" title={order.employeeName}>
@@ -1512,7 +1515,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                           }
                         />
                       </td>
-                      <td data-field="comment" className={cn("px-1 py-2", isManager && !order.comment && !order.handoverComment && "hidden")}>
+                      <td data-field="comment" className={cn("px-1 py-2", !order.comment && !order.handoverComment && "hidden")}>
                         {order.comment || order.handoverComment ? (
                           <div className="space-y-0.5">
                             {order.comment && (

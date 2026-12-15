@@ -13,7 +13,7 @@ describe('Manual Accounting Domain Rules', () => {
   });
 
   it('blocks employee edits to an order without an active shift', async () => {
-    const prismaMock = { sheetOrder: { findUnique: vi.fn().mockResolvedValue({ id: 'order-1', employeeId: 'e1', shift: null }) } };
+    const prismaMock = { $transaction: (fn: any) => fn(prismaMock), $queryRaw: vi.fn(), sheetOrder: { findUnique: vi.fn().mockResolvedValue({ id: 'order-1', employeeId: 'e1', shift: null }) } };
     const service = new SheetOrdersService(prismaMock as any, { log: vi.fn() } as any);
     await expect(service.remove({ sessionId: 's1', employeeId: 'e1', employeeName: 'Test', role: EmployeeRole.EMPLOYEE }, 'order-1')).rejects.toThrow('только в активной смене');
   });
@@ -68,6 +68,11 @@ describe('Manual Accounting Domain Rules', () => {
       shift: { findFirst: vi.fn().mockResolvedValue({ id: 'shift1' }) },
       lostPaymentClosure: { create: vi.fn() },
       sheetPayment: {
+        updateMany: vi.fn(async ({ where, data }: any) => {
+          if (currentPayment.status !== where.status) return { count: 0 };
+          currentPayment = { ...currentPayment, ...data };
+          return { count: 1 };
+        }),
         update: vi.fn(async ({ data }: any) => {
           paymentUpdateCalls.push(data);
           const prev = currentPayment;
@@ -220,11 +225,11 @@ describe('Manual Accounting Domain Rules', () => {
     const tlWhere = findManyMock.mock.calls[1]?.[0]?.where;
     expect(tlWhere.sheetOrder).toEqual({ employeeId: 'emp2' });
     expect(tlWhere.merchantId).toBe('m2');
-    expect(tlWhere.createdAt.gte).toBeInstanceOf(Date);
-    expect(tlWhere.createdAt.lte).toBeInstanceOf(Date);
+    expect(tlWhere.AND[0].OR[0].lostAt.gte).toBeInstanceOf(Date);
+    expect(tlWhere.AND[0].OR[0].lostAt.lte).toBeInstanceOf(Date);
     expect(tlWhere.OR).toBeDefined();
 
-    // 3. Обычный EMPLOYEE на сервере принудительно ограничен своим employeeId, даже если передаст чужой
+    // 3. Общий список разрешает сотруднику отфильтровать потеряшки любого коллеги
     await service.listLostPayments(
       { sessionId: 's-emp', employeeId: 'emp1', employeeName: 'Иван', role: EmployeeRole.EMPLOYEE },
       { employeeId: 'emp2' },

@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRightLeft, X } from './shared/ui/icons';
-import { EmployeeRole, LostPaymentsResponseDto, ShiftDto, isShiftPeriodOver } from '@processing/shared';
+import { EmployeeRole, SheetOrderDto, LostPaymentsResponseDto, ShiftDto, isShiftPeriodOver } from '@processing/shared';
 import { api, serverNow } from './shared/api/client';
 import { useWorkspaceStore } from './shared/store/workspaceStore';
 import { ToastContainer } from './shared/ui/primitives';
@@ -20,6 +20,10 @@ const EmployeesPage = lazy(() => import('./pages/TeamAndSystemPages').then((m) =
 const SettingsPage = lazy(() => import('./pages/TeamAndSystemPages').then((m) => ({ default: m.SettingsPage })));
 const AuditPage = lazy(() => import('./pages/TeamAndSystemPages').then((m) => ({ default: m.AuditPage })));
 const ShiftReportsPage = lazy(() => import('./pages/ShiftReportsPage').then((m) => ({ default: m.ShiftReportsPage })));
+
+const MovementsPage = lazy(() => import('./pages/WorkToolsPages').then(m=>({default:m.MovementsPage})));
+const TrashPage = lazy(() => import('./pages/WorkToolsPages').then(m=>({default:m.TrashPage})));
+const DailyPage = lazy(() => import('./pages/WorkToolsPages').then(m=>({default:m.DailyPage})));
 
 function PageLoading() {
   return <div role="status" className="flex min-h-[180px] items-center justify-center gap-2 text-[13px] text-text-secondary"><span className="h-4 w-4 animate-spin rounded-full border-2 border-border border-t-accent" />Загрузка раздела...</div>;
@@ -79,11 +83,28 @@ function WorkspaceShell() {
   }, [lostBannerData, lostStorageKey]);
 
   const { data: handoversBannerData } = useQuery({
-    queryKey: ['handovers', 'shift-banner'],
-    queryFn: () => api.get<{ totalCount: number }>('/sheet-orders/handovers'),
+    queryKey: ['handovers', 'shift-banner', employeeId],
+    refetchInterval: 30000,
+    queryFn: () => api.get<{ totalCount: number; items: SheetOrderDto[] }>('/sheet-orders/handovers'),
     enabled: Boolean(sessionToken),
   });
   const handoversBannerCount = handoversBannerData?.totalCount ?? 0;
+
+  const previousQueue = useRef<{owner: string|null; ids: Set<string>}>();
+  useEffect(() => {
+    if (!handoversBannerData || !employeeId) return;
+    const queue = handoversBannerData.items.filter(x=>x.handoverFromEmployeeId!==employeeId && (!x.handoverTargetEmployeeId || x.handoverTargetEmployeeId===employeeId));
+    const key = (x:SheetOrderDto)=>[x.id,x.handoverInitiatedAt,x.handoverTargetEmployeeId].join('/');
+    const prev = previousQueue.current;
+    previousQueue.current = {owner:employeeId, ids:new Set(queue.map(key))};
+    if (!prev || prev.owner!==employeeId) return;
+    const added = queue.filter(x=>!prev.ids.has(key(x)));
+    if (added.length) useWorkspaceStore.getState().pushToast({
+      title:added.length===1?'Новая передачка':'Новых передачек — '+added.length,
+      description:added.length===1?'Заявка №'+added[0]!.orderNumber+' · '+Number(added[0]!.remainingRub).toLocaleString('ru-RU')+' ₽':'Откройте раздел «Передачки»',
+      variant:'default',
+    });
+  },[handoversBannerData,employeeId]);
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   useEffect(() => {
@@ -175,6 +196,9 @@ function WorkspaceShell() {
 
   const pageTitles: Record<string, string> = {
     '/': isEmployee ? 'Моя смена — Таблица заявок' : 'Обзор',
+    '/movements': 'Движения',
+    '/trash': 'Корзина',
+    '/daily': 'Итоги дня',
     '/sheet': 'Таблица заявок',
     '/team-sheet': 'Заявки сотрудников',
     '/lost-payments': 'Потеряшки',
@@ -220,7 +244,10 @@ function WorkspaceShell() {
             path="/"
             element={isEmployee ? <SheetWorkspacePage key={shift?.id ?? 'idle'} shift={shift} /> : <OverviewPage />}
           />
-          <Route path="/lost-payments" element={<LostPaymentsPage />} />
+          <Route path="/movements" element={<MovementsPage />} />
+          <Route path="/trash" element={<TrashPage />} />
+          {!isEmployee && <Route path="/daily" element={<DailyPage />} />}
+          <Route path="/lost-payments"  element={<LostPaymentsPage />} />
           <Route path="/handovers" element={<HandoversPage shift={shift} />} />
 
           {/* Management routes (blocked for Employee) */}

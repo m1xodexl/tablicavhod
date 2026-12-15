@@ -330,6 +330,7 @@ model SheetOrderPhone {
 }
 
 model SheetPayment {
+  lostAt DateTime? @map("lost_at") @db.Timestamptz(6)
   id              String             @id @default(uuid()) @db.Uuid
   sheetOrderId    String             @map("sheet_order_id") @db.Uuid
   rubAmount       Decimal            @map("rub_amount") @db.Decimal(18, 2)
@@ -373,4 +374,37 @@ model LostPaymentClosure {
 
   @@index([shiftId])
   @@map("lost_payment_closures")
+}
+
+model WorkMovement {
+  id String @id @default(uuid()) @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  employeeName String @map("employee_name")
+  amount Decimal @db.Decimal(18,4)
+  comment String @default("")
+  period SheetShiftPeriod
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@index([createdAt])
+  @@map("work_movements")
+}
+
+model DeletedSheetItem {
+  id String @id @default(uuid()) @db.Uuid
+  orderId String @map("order_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  shiftId String? @map("shift_id") @db.Uuid
+  orderNumber Int @map("order_number")
+  kind String
+  amount Decimal @db.Decimal(18,2)
+  payload Json
+  deletedAt DateTime @default(now()) @map("deleted_at") @db.Timestamptz(6)
+  @@index([employeeId, deletedAt])
+  @@map("deleted_sheet_items")
+}
+
+model WorkDayReport {
+  day String @id
+  totals Json
+  generatedAt DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  @@map("work_day_reports")
 }

@@ -1,3 +1,4 @@
+import { Elapsed } from '../widgets/Elapsed';
 import {
   AlertTriangle,
   Check,
@@ -16,11 +17,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   EmployeeDto,
   EmployeeRole,
-  LostClosureDto,
   LostPaymentItemDto,
   LostPaymentsResponseDto,
   OrderMerchantConfigDto,
-  PaginatedResponse,
   SheetShiftPeriod,
   formatRub,
   formatUsdt,
@@ -44,8 +43,6 @@ export function LostPaymentsPage() {
   const queryClient = useQueryClient();
   const pushToast = useWorkspaceStore((s) => s.pushToast);
   const myId = useWorkspaceStore((s) => s.employeeId);
-  const [history, setHistory] = useState(false);
-  const [historyPage, setHistoryPage] = useState(1);
   const role = useWorkspaceStore((s) => s.employeeRole) ?? EmployeeRole.EMPLOYEE;
   const isManager =
     role === EmployeeRole.ADMIN ||
@@ -103,15 +100,11 @@ export function LostPaymentsPage() {
   });
 
   const items = data?.items ?? [];
-  const { data: closurePage, isLoading: isHistoryLoading } = useQuery({
-    queryKey: ['lost-payments', 'history', historyPage],
-    queryFn: () =>
-      api.get<PaginatedResponse<LostClosureDto>>(
-        `/sheet-orders/lost-payments/history?page=${historyPage}&pageSize=50`,
-      ),
-    enabled: history,
+  const {data: stats} = useQuery({
+    queryKey: ['lost-payments','stats',myId],
+    queryFn:()=>api.get<{open:number;found:number;foundRub:string;myShift:number|null}>('/work/lost-stats'),
+    refetchInterval:30000,
   });
-  const closures = closurePage?.items ?? [];
 
   const updateCaseMut = useMutation({
     mutationFn: ({
@@ -213,7 +206,7 @@ export function LostPaymentsPage() {
                 </span>
               </h2>
               <p className="text-[11px] text-text-muted">
-                Кейсы по потеряшкам со всех сотрудников. Можно дописывать комментарий, ID ордера и закрывать.
+                Любой сотрудник может уточнить ID ордера, изменить комментарий и закрыть потеряшку.
               </p>
             </div>
           </div>
@@ -244,15 +237,13 @@ export function LostPaymentsPage() {
           </div>
         </div>
 
+        {stats && <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-text-secondary tabular-nums">
+          <span>Открыто у всех <strong>{stats.open}</strong></span>
+          <span>Закрыто сегодня по МСК <strong className="text-success">{stats.found} · {formatRub(stats.foundRub)}</strong></span>
+          {stats.myShift !== null && <span>Вы закрыли за смену <strong>{stats.myShift}</strong></span>}
+        </div>}
         {/* Поиск и фильтры */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="h-8 px-3 rounded-sm border border-border bg-surface text-[12px] text-text-primary hover:bg-hover"
-            onClick={() => setHistory(!history)}
-          >
-            {history ? 'Открытые кейсы' : 'История закрытий'}
-          </button>
           <div className="relative flex-1 min-w-[220px] max-w-[340px]">
             <Search className="h-3.5 w-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
@@ -325,72 +316,7 @@ export function LostPaymentsPage() {
 
       {/* Таблица потеряшек */}
       <div className="flex-1 overflow-auto">
-        {history ? (
-          <div className="p-4 space-y-2">
-            {isHistoryLoading ? (
-              <div className="text-[13px] text-text-muted">Загрузка истории...</div>
-            ) : closures.length === 0 ? (
-              <EmptyState title="Закрытых потеряшек пока нет" />
-            ) : (
-              closures.map((c) => (
-                <div
-                  key={c.id}
-                  className="rounded-md border border-border bg-surface px-3.5 py-2.5 text-[12px] flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-medium text-text-primary tabular-nums">
-                      Заявка #{c.orderNumber}
-                      {c.platformOrderId ? (
-                        <span className="ml-2 font-mono text-[11px] text-accent">
-                          ID ордера: {c.platformOrderId}
-                        </span>
-                      ) : null}
-                      {' · '}
-                      <span className="text-success">
-                        {formatRub(c.rubAmount)} ({formatUsdt(c.usdtAmount)})
-                      </span>
-                    </div>
-                    {c.closingComment && (
-                      <div className="text-[11.5px] text-text-secondary">
-                        Комментарий: {c.closingComment}
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-[11px] text-text-muted tabular-nums">
-                    Закрыл: <span className="text-text-primary">{c.closedByName}</span> ·{' '}
-                    {new Date(c.closedAt).toLocaleString('ru-RU')}
-                  </div>
-                </div>
-              ))
-            )}
-            {(closurePage?.totalPages ?? 1) > 1 && (
-              <div className="flex items-center justify-between pt-3 text-[12px] text-text-secondary">
-                <span>
-                  Страница {closurePage?.page} из {closurePage?.totalPages} · всего{' '}
-                  {closurePage?.total}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={historyPage <= 1}
-                    onClick={() => setHistoryPage((p) => p - 1)}
-                    className="rounded border border-border px-3 py-1.5 disabled:opacity-40"
-                  >
-                    Назад
-                  </button>
-                  <button
-                    type="button"
-                    disabled={historyPage >= (closurePage?.totalPages ?? 1)}
-                    onClick={() => setHistoryPage((p) => p + 1)}
-                    className="rounded border border-border px-3 py-1.5 disabled:opacity-40"
-                  >
-                    Далее
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        ) : isLoading ? (
+        {isLoading ? (
           <div className="p-8 text-center text-[13px] text-text-muted">
             Загрузка списка потеряшек...
           </div>
@@ -421,7 +347,24 @@ export function LostPaymentsPage() {
             />
           </div>
         ) : (
-          <table className="data-grid w-full text-left border-collapse text-[12px]">
+          <>
+          <div className="lg:hidden space-y-2 p-3">
+            {items.map(item => (
+              <article key={item.id} className="rounded-lg border border-border bg-surface p-3">
+                <button type="button" className="w-full text-left space-y-1" onClick={()=>openCaseCard(item)}>
+                  <span className="flex items-start justify-between gap-2 text-sm"><strong className="break-words min-w-0">№{item.dailyNumber} · {item.employeeName}</strong><strong className="text-danger whitespace-nowrap">{formatRub(item.rubAmount)}</strong></span>
+                  <span className="flex items-center justify-between gap-2 text-xs text-text-secondary"><Elapsed start={item.lostAt ?? item.createdAt} approximate={!item.lostAt} />{formatUsdt(item.usdtAmount)}</span>
+                  <span className="block text-xs break-words">{[item.merchantName,item.platformOrderId,item.bankName].filter(Boolean).join(' · ') || 'Площадка не указана'}</span>
+                  {item.comment && <span className="block text-xs break-words text-text-secondary">{item.comment}</span>}
+                </button>
+                <div className="flex justify-between gap-2 mt-3">
+                  <Button size="sm" onClick={()=>openCaseCard(item)}>Подробнее</Button>
+                  <Button size="sm" variant="success" disabled={closeMut.isPending} onClick={()=>{setClosingItem(item);setClosingComment('');}}>Успех</Button>
+                </div>
+              </article>
+            ))}
+          </div>
+          <table className="hidden lg:table data-grid w-full text-left border-collapse text-[12px]">
             <thead className="sticky top-0 z-10 bg-surface border-b border-border text-[11px] uppercase tracking-wider text-text-muted">
               <tr>
                 <th className="py-2.5 px-3 font-medium">Сотрудник / Заявка</th>
@@ -435,8 +378,9 @@ export function LostPaymentsPage() {
             </thead>
             <tbody className="divide-y divide-border">
               {items.map((item) => {
-                const dt = new Date(item.createdAt);
+                const dt = new Date(item.lostAt ?? item.createdAt);
                 const dateFormatted = dt.toLocaleString('ru-RU', {
+                  timeZone: 'Europe/Moscow',
                   day: '2-digit',
                   month: '2-digit',
                   hour: '2-digit',
@@ -456,7 +400,7 @@ export function LostPaymentsPage() {
                     )}
                   >
                     <td className="py-2.5 px-3 align-top">
-                      <div className="font-medium text-text-primary">{item.employeeName}</div>
+                      <div className="font-medium text-text-primary">{item.employeeName}</div><Elapsed start={item.lostAt ?? item.createdAt} approximate={!item.lostAt} />
                       <div className="text-[11px] text-text-muted tabular-nums">
                         №{item.dailyNumber} (#{item.orderNumber}) ·{' '}
                         {SHIFT_LABELS[item.shiftPeriod] ?? item.shiftPeriod} · {dateFormatted}
@@ -605,6 +549,7 @@ export function LostPaymentsPage() {
               })}
             </tbody>
           </table>
+          </>
         )}
       </div>
 
@@ -634,7 +579,9 @@ export function LostPaymentsPage() {
                 <div className="mt-1 text-[11px] text-text-muted">
                   {selectedCase.employeeName} · Смена:{' '}
                   {SHIFT_LABELS[selectedCase.shiftPeriod] ?? selectedCase.shiftPeriod} ·{' '}
-                  {new Date(selectedCase.createdAt).toLocaleString('ru-RU', {
+                  <Elapsed start={selectedCase.lostAt ?? selectedCase.createdAt} approximate={!selectedCase.lostAt} />
+                  {new Date(selectedCase.lostAt ?? selectedCase.createdAt).toLocaleString('ru-RU', {
+                    timeZone: 'Europe/Moscow',
                     day: '2-digit',
                     month: '2-digit',
                     year: 'numeric',
@@ -765,7 +712,7 @@ export function LostPaymentsPage() {
               </div>
             </div>
 
-            <div className="px-4 py-3 border-t border-border flex items-center justify-between gap-2">
+            <div className="px-4 py-3 border-t border-border flex flex-wrap items-center justify-between gap-2">
               {(isManager || selectedCase.employeeId === myId) ? (
                 <Button
                   size="sm"

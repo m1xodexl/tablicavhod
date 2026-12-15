@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Wallet, Trash2,
   AlertTriangle,
   ArrowRightLeft,
   BarChart3,
@@ -225,6 +226,12 @@ export function Sidebar() {
               ],
             },
           ];
+
+  navGroups[0]!.items.push({ to: '/movements', label: 'Движения', icon: Wallet },
+    { to: '/trash', label: 'Корзина', icon: Trash2 });
+  if (employeeRole !== EmployeeRole.EMPLOYEE) {
+    navGroups.find(group=>group.items.some(x=>x.to==='/finance'))?.items.unshift({to:'/daily',label:'Итоги дня',icon:BarChart3});
+  }
 
   useEffect(() => {
     if (!mobileExpanded) return;
