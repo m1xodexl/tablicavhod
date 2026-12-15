@@ -34,3 +34,10 @@ export function elapsedLabel(start: string, now: number) {
     return Math.floor(minutes / 1440) + ' д ' + Math.floor((minutes % 1440) / 60) + ' ч';
   return Math.floor(minutes / 60) + ' ч ' + (minutes % 60) + ' мин';
 }
+
+export function orderDuration(start: string, now: number) {
+  const seconds = Math.max(0, Math.floor((now - Date.parse(start)) / 1000));
+  if (!Number.isFinite(seconds)) return '—';
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':');
+}

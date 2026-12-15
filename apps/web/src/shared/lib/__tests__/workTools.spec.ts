@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { movementClipboard, elapsedLabel, runningOrder } from '../workTools';
+import { movementClipboard, elapsedLabel, orderDuration, runningOrder } from '../workTools';
 
 describe('Рабочая смена', () => {
   it('копирует ровно три колонки без шапки и сохраняет знак и точность USDT', () => {
@@ -19,6 +19,14 @@ describe('Рабочая смена', () => {
     const start = '2026-01-01T22:00:00Z';
     expect(elapsedLabel(start, Date.parse(start) + 61000)).toBe('1 мин');
     expect(elapsedLabel(start, Date.parse(start) + 90000000)).toBe('1 д 1 ч');
+  });
+  it('показывает длительность заявки без сброса в полночь и без отрицательных значений', () => {
+    const start = '2026-01-01T22:00:00Z';
+    const now = Date.parse(start);
+    expect(orderDuration(start, now - 1000)).toBe('00:00:00');
+    expect(orderDuration(start, now + 1029000)).toBe('00:17:09');
+    expect(orderDuration(start, now + 90000000)).toBe('25:00:00');
+    expect(orderDuration('invalid', now)).toBe('—');
   });
   it('скрывает таймер после релиза и передачи', () => {
     expect(runningOrder({ statusName: 'Готово', statusWorkflowName: 'Релиз' })).toBe(false);

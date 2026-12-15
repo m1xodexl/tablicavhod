@@ -60,7 +60,7 @@ export const Input = React.forwardRef<
 ));
 Input.displayName = 'Input';
 
-export function CopyButton({ value, label }: { value: string; label?: string }) {
+export function CopyButton({ value, label, title }: { value: string; label?: string; title?: string }) {
   const [copied, setCopied] = useState(false);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
 
@@ -76,7 +76,7 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
     <button
       type="button"
       onClick={handleCopy}
-      title={`Скопировать: ${value}`}
+      title={title ?? `Скопировать: ${value}`}
       aria-label={`Скопировать ${value}`}
       className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-text-muted hover:bg-hover hover:text-text-primary transition-colors"
     >

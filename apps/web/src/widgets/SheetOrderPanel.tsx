@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Phone, Plus, Trash2, X } from '../shared/ui/icons';
+import { ArrowRightLeft, Phone, Plus, Trash2, X } from '../shared/ui/icons';
 import {
   OrderAccountConfigDto,
   OrderBankConfigDto,
@@ -383,6 +383,14 @@ export function SheetOrderPanel({
     },
   });
 
+  const handoverLabels: Record<string, string> = {
+    CLAIMED: order.handoverFromEmployeeName ? `Принята от ${order.handoverFromEmployeeName}` : 'Принята',
+    TRANSFERRED: order.handoverTargetEmployeeName ? `Передана сотруднику · ${order.handoverTargetEmployeeName}` : 'Передана',
+    ASSIGNED: `Назначена · ${order.handoverTargetEmployeeName ?? 'сотруднику'}`,
+    OPEN: 'Ожидает получения',
+  };
+  const handoverLabel = handoverLabels[order.handoverState ?? ''];
+
   const newPhoneBankObj = banks.find((b) => b.id === newPhoneBankId);
   const selectedMerchant = merchants.find((m) => m.id === payMerchantId);
   const previewCoef = selectedMerchant
@@ -393,53 +401,42 @@ export function SheetOrderPanel({
 
   return (
     <div className="workspace-panel-enter w-[460px] max-w-full border-l border-border bg-surface flex flex-col absolute right-0 top-0 bottom-0 z-30 shadow-[-12px_0_32px_rgba(0,0,0,0.45)]">
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-elevated">
-        <div>
-          <div className="text-[16px] font-extrabold text-text-primary flex flex-wrap items-center gap-2">
-            <span>Заявка №{order.dailyNumber}</span>
-            {order.externalId && (
-              <span className="text-[11px] font-mono text-accent bg-accent/10 px-1.5 py-0.5 rounded">
-                {order.externalId}
-              </span>
-            )}
-          </div>
-          <div className="text-[11px] text-text-muted flex items-center gap-1.5 flex-wrap">
-            {order.internalId && (
-              <span className="inline-flex items-center gap-0.5">
-                Внутренний ID <span className="font-mono text-text-secondary">{order.internalId}</span>
-                <CopyButton value={order.internalId} />
-              </span>
-            )}
-            <span>{order.employeeName}</span>
-            <span>· обновлено {formatDateTime(order.updatedAt)}</span>
-            {order.handoverState === 'CLAIMED' && order.handoverFromEmployeeName && (
-              <span className="text-info bg-info/15 border border-info/30 rounded px-1.5 py-0.5 text-[10px]">
-                Принята от {order.handoverFromEmployeeName}
-              </span>
-            )}
-            {order.handoverState === 'TRANSFERRED' && (
-              <span className="text-warning bg-warning/15 border border-warning/30 rounded px-1.5 py-0.5 text-[10px]">
-                Передана{order.handoverTargetEmployeeName ? `: ${order.handoverTargetEmployeeName}` : ''}
-              </span>
-            )}
-            {(order.handoverState === 'OPEN' || order.handoverState === 'ASSIGNED') && (
-              <span className="text-accent bg-accent/15 border border-accent/30 rounded px-1.5 py-0.5 text-[10px]">
-                {order.handoverState === 'ASSIGNED'
-                  ? `Назначена: ${order.handoverTargetEmployeeName ?? 'сотруднику'}`
-                  : 'Ожидает получения'}
-              </span>
-            )}
-          </div>
+      <header className="order-panel-header border-b border-border bg-elevated">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-[16px] font-extrabold text-text-primary">Заявка №{order.dailyNumber}</h2>
+          {order.internalId && (
+            <span className="order-internal-id">
+              <CopyButton value={order.internalId} label={order.internalId} title="Скопировать внутренний ID" />
+            </span>
+          )}
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-hover"
+          className="order-panel-close rounded-md text-text-muted hover:text-text-primary hover:bg-hover"
           aria-label="Закрыть панель"
         >
           <X className="w-4 h-4" />
         </button>
-      </div>
+        <div className="order-panel-details">
+          <span className="truncate font-semibold text-text-secondary" title={order.employeeName}>{order.employeeName}</span>
+          <span className="shrink-0">Обновлено {formatDateTime(order.updatedAt)}</span>
+        </div>
+        {order.externalId && (
+          <div className="order-panel-external">
+            <span className="shrink-0">ID с биржи</span>
+            <span className="truncate text-text-secondary" title={order.externalId}>{order.externalId}</span>
+            <CopyButton value={order.externalId} />
+          </div>
+        )}
+        {handoverLabel && (
+          <div className={cn('order-panel-transfer', order.handoverState === 'TRANSFERRED'
+            ? 'text-warning' : order.handoverState === 'CLAIMED' ? 'text-info' : 'text-accent')}>
+            <ArrowRightLeft className="h-3 w-3 shrink-0" />
+            <span>{handoverLabel}</span>
+          </div>
+        )}
+      </header>
 
       {/* Вкладки панели как на референсе */}
       <div className="px-4 pt-3 border-b border-border flex items-center gap-4 bg-surface">
