@@ -846,7 +846,7 @@ export function SheetOrderPanel({
             ) : (
               <div className="rounded-lg border border-accent/40 bg-accent/10 p-2.5 space-y-2">
                 <div className="text-[11px] font-medium text-accent">
-                  Оформление передачи заявки
+                  Коллега получит новую заявку на {formatRub(Math.max(0, Number(order.remainingRub)))}. Чеки и прибыль за оплаченную часть останутся у вас.
                 </div>
                 <textarea
                   value={handoverComment}

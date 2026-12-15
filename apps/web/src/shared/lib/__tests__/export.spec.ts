@@ -22,7 +22,7 @@ describe('Web formatting and export security', () => {
   });
 
   it('formats sheet orders as TSV without header or left summary column for Google Sheets paste', () => {
-    const tsv = formatSheetOrdersForClipboard([
+    const orders: Parameters<typeof formatSheetOrdersForClipboard>[0] = [
       {
         id: 'o1',
         orderNumber: 108,
@@ -97,7 +97,15 @@ describe('Web formatting and export security', () => {
         createdAt: '2026-12-01T08:00:00.000Z',
         updatedAt: '2026-12-01T08:00:00.000Z',
       },
-    ]);
+    ];
+    const tsv = formatSheetOrdersForClipboard(orders);
+    const original = orders[0]!;
+    const [sent, received] = formatSheetOrdersForClipboard([
+      { ...original, statusName: 'Релиз', handoverState: 'TRANSFERRED' },
+      { ...original, statusName: 'Релиз', handoverState: 'CLAIMED' },
+    ]).split('\n');
+    expect(sent?.split('\t')[12]).toContain('-IF(INDIRECT("O"&ROW())>0;');
+    expect(received?.split('\t')[12]).toContain('-IF(OR(INDIRECT("Q"&ROW())="Нерелиз";');
 
     const cols = tsv.split('\t');
     expect(cols.slice(0, 10)).toEqual([

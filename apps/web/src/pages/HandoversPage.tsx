@@ -121,7 +121,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
       void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['shifts'] });
       pushToast({
-        title: `Заявка №${res.order.dailyNumber} перенесена в вашу активную смену`,
+        title: `Создана заявка №${res.order.dailyNumber} на ${formatRub(res.order.rubAmount)}`,
         variant: 'success',
       });
     },
@@ -172,7 +172,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
               </span>
             </h2>
             <p className="text-[11px] text-text-muted">
-              Заявки, ожидающие передачи. При получении сохраняются все платежи, ручные USDT и исторические коэффициенты.
+              Вы получите новую заявку на остаток с нулевой прибылью. Чеки и прибыль за оплаченную часть останутся у отправителя.
             </p>
           </div>
         </div>

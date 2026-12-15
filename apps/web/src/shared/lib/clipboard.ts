@@ -44,7 +44,9 @@ export function formatSheetOrdersForClipboard(orders: SheetOrderDto[]): string {
 
   const usdtFormula = `=IFERROR(${cellRef('M')}/${cellRef('L')};"")`;
   const remainingFormula = `=${cellRef('M')}-SUM(${RUB_PAYMENT_COLS.map(cellRef).join(';')})`;
-  const profitFormula = `=${cellRef('N')}-SUM(${EFF_PAYMENT_COLS.map(cellRef).join(';')})-IF(OR(${cellRef('Q')}="Нерелиз";${cellRef('Q')}="Передача Заявки";${cellRef('Q')}="Принятая заявка");IF(${cellRef('O')}>0;${cellRef('O')}/${cellRef('L')};0);0)`;
+  const gross = `=${cellRef('N')}-SUM(${EFF_PAYMENT_COLS.map(cellRef).join(';')})`;
+  const reserve = `IF(${cellRef('O')}>0;${cellRef('O')}/${cellRef('L')};0)`;
+  const profitFormula = `${gross}-IF(OR(${cellRef('Q')}="Нерелиз";${cellRef('Q')}="Передача Заявки";${cellRef('Q')}="Принятая заявка");${reserve};0)`;
 
   return orders
     .map((o) => {
@@ -76,7 +78,9 @@ export function formatSheetOrdersForClipboard(orders: SheetOrderDto[]): string {
         fmtNum(o.rubAmount),
         usdtFormula,
         remainingFormula,
-        profitFormula,
+        o.handoverState === 'TRANSFERRED' || o.handoverState === 'OPEN' || o.handoverState === 'ASSIGNED'
+          ? `${gross}-${reserve}`
+          : profitFormula,
         statusLabel,
         '', // «Время мин» — пусто, без комментариев
       ];

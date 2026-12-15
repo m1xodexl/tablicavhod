@@ -1371,13 +1371,10 @@ export class SheetOrdersService {
     return { order: mapOrder(updatedOrder) };
   }
 
-  private async recalculateOrderPaymentsTx(tx: any, orderId: string) {
-    const order = await tx.sheetOrder.findUnique({
-      where: { id: orderId },
-      include: { category: true, status: true, source: true, payments: true },
-    });
-    if (!order) throw new NotFoundException('Заявка не найдена');
-
+  private calculateOrderPayments(
+    order: Prisma.SheetOrderGetPayload<{ include: { source: true; payments: true } }>,
+    statusName: string | null,
+  ) {
     // Статус «Потеряшка» (LOST) — визуальная отметка, платёж участвует во всех расчётах так же, как PAID.
     // Сохранённые доллары платежа не зависят от последующих изменений курса заявки.
     // Если у платежа не задана площадка/коэффициент (coefficient === null), effectiveUsdt = 0 (без подстановки 1.0).
@@ -1404,20 +1401,26 @@ export class SheetOrdersService {
       rate: order.rate.toString(),
       paidRub: totalPaidRub,
       paymentsEffectiveUsdt: totalEffectiveUsdt,
-      statusName: order.status?.workflowName ?? order.status?.name ?? null,
+      statusName,
       personalProfitPercent: personalPercent,
     });
+    return { ...vhod, paidRub: totalPaidRub };
+  }
 
+  private async recalculateOrderPaymentsTx(tx: any, orderId: string) {
+    const order = await tx.sheetOrder.findUnique({
+      where: { id: orderId },
+      include: { status: true, source: true, payments: true },
+    });
+    if (!order) throw new NotFoundException('Заявка не найдена');
+
+    // У отправителя остаток не становится прибылью даже при последующей смене статуса.
+    const outgoing = ['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(order.handoverState);
+    const statusName = order.status?.workflowName ?? order.status?.name ??
+      (order.handoverState === 'CLAIMED' ? 'Нерелиз' : null);
     return tx.sheetOrder.update({
       where: { id: orderId },
-      data: {
-        usdtAmount: vhod.usdtAmount,
-        paidRub: totalPaidRub,
-        remainingRub: vhod.remainingRub,
-        profitRub: vhod.profitRub,
-        profitUsdt: vhod.profitUsdt,
-        personalProfitUsdt: vhod.personalProfitUsdt,
-      },
+      data: this.calculateOrderPayments(order, outgoing ? 'Передача заявки' : statusName),
       include: ORDER_INCLUDE,
     });
   }
@@ -1730,13 +1733,6 @@ export class SheetOrdersService {
     orderId: string,
     body: z.infer<typeof handoverInitiateSchema>,
   ) {
-    const order = await this.prisma.sheetOrder.findUnique({
-      where: { id: orderId },
-      include: { shift: { select: { status: true } } },
-    });
-    if (!order) throw new NotFoundException('Заявка не найдена');
-    this.assertOrderEditable(auth, order);
-
     if (body.targetEmployeeId) {
       const target = await this.prisma.employee.findUnique({ where: { id: body.targetEmployeeId } });
       if (!target || !target.isActive) throw new BadRequestException('Указанный сотрудник-получатель не найден');
@@ -1751,9 +1747,17 @@ export class SheetOrdersService {
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
+      const order = await tx.sheetOrder.findUnique({
+        where: { id: orderId },
+        include: { shift: { select: { status: true } }, source: true, payments: true },
+      });
+      if (!order) throw new NotFoundException('Заявка не найдена');
+      this.assertOrderEditable(auth, order);
+      const totals = this.calculateOrderPayments(order, 'Передача заявки');
       const res = await tx.sheetOrder.update({
         where: { id: orderId },
         data: {
+          ...totals,
           handoverState: nextState,
           handoverFromEmployeeId: order.employeeId,
           handoverFromShiftId: order.shiftId,
@@ -1762,14 +1766,8 @@ export class SheetOrdersService {
           handoverInitiatedAt: new Date(),
           handoverClaimedAt: null,
           handoverComment: body.comment ?? null,
-          handoverInitialRemainingRub:
-            order.handoverState === 'CLAIMED'
-              ? order.remainingRub
-              : (order.handoverInitialRemainingRub ?? order.remainingRub),
-          handoverInitialPaidRub:
-            order.handoverState === 'CLAIMED'
-              ? order.paidRub
-              : (order.handoverInitialPaidRub ?? order.paidRub),
+          handoverInitialRemainingRub: totals.remainingRub,
+          handoverInitialPaidRub: totals.paidRub,
           ...(handoverStatus ? { statusId: handoverStatus.id } : {}),
         },
         include: ORDER_INCLUDE,
@@ -1814,12 +1812,17 @@ export class SheetOrdersService {
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
-      const order = await tx.sheetOrder.findUnique({ where: { id: orderId } });
+      const order = await tx.sheetOrder.findUnique({
+        where: { id: orderId },
+        include: { source: true, payments: true },
+      });
       if (!order) throw new NotFoundException('Заявка не найдена');
 
+      const totals = this.calculateOrderPayments(order, 'Передача заявки');
       const res = await tx.sheetOrder.update({
         where: { id: orderId },
         data: {
+          ...totals,
           handoverState: 'ASSIGNED',
           handoverFromEmployeeId: order.handoverFromEmployeeId ?? order.employeeId,
           handoverFromShiftId: order.handoverFromShiftId ?? order.shiftId,
@@ -1827,14 +1830,10 @@ export class SheetOrdersService {
           handoverAssignedById: auth.employeeId,
           handoverInitiatedAt: order.handoverInitiatedAt ?? new Date(),
           handoverClaimedAt: null,
-          handoverInitialRemainingRub:
-            order.handoverState === 'CLAIMED'
-              ? order.remainingRub
-              : (order.handoverInitialRemainingRub ?? order.remainingRub),
-          handoverInitialPaidRub:
-            order.handoverState === 'CLAIMED'
-              ? order.paidRub
-              : (order.handoverInitialPaidRub ?? order.paidRub),
+          handoverInitialRemainingRub: order.handoverState === 'CLAIMED'
+            ? totals.remainingRub : (order.handoverInitialRemainingRub ?? totals.remainingRub),
+          handoverInitialPaidRub: order.handoverState === 'CLAIMED'
+            ? totals.paidRub : (order.handoverInitialPaidRub ?? totals.paidRub),
           ...(body.comment !== undefined ? { handoverComment: body.comment } : {}),
           ...(handoverStatus ? { statusId: handoverStatus.id } : {}),
         },
@@ -1876,7 +1875,7 @@ export class SheetOrdersService {
     // Сразу после получения передачки ставим статус «Нерелиз»
     const [claimedStatus, dailyDate] = await Promise.all([
       this.prisma.orderStatusConfig.findFirst({
-        where: { workflowName: { contains: 'нерелиз', mode: 'insensitive' }, isActive: true },
+        where: { workflowName: { equals: 'Нерелиз', mode: 'insensitive' }, isActive: true },
       }),
       this.getTodayDateStr(),
     ]);
@@ -1889,6 +1888,8 @@ export class SheetOrdersService {
         where: { id: orderId },
         include: {
           status: { select: { workflowName: true, name: true } },
+          source: true,
+          payments: true,
           phones: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         },
       });
@@ -1909,15 +1910,15 @@ export class SheetOrdersService {
 
       // Оставляем исходную заявку и все её чеки у передавшего сотрудника,
       // а получателю создаём новую заявку на оставшуюся сумму (остаток).
-      const remainingNum = Number(order.remainingRub?.toString() ?? '0');
-      const transferRub = remainingNum > 0 ? order.remainingRub.toString() : '0.00';
+      const senderTotals = this.calculateOrderPayments(order, 'Передача заявки');
+      const transferRub = Number(senderTotals.remainingRub) > 0 ? senderTotals.remainingRub : '0.00';
       const rate = order.rate?.toString() ?? '0.0000';
       const totals = calculateSheetOrderVhod({
         rubAmount: transferRub,
         rate,
         paidRub: '0',
         paymentsEffectiveUsdt: '0',
-        statusName: claimedStatus?.workflowName ?? claimedStatus?.name ?? order.status?.workflowName ?? order.status?.name ?? 'Нерелиз',
+        statusName: 'Нерелиз',
         personalProfitPercent: order.appliedPersonalProfitPercent?.toString() ?? '20',
       });
 
@@ -1937,6 +1938,7 @@ export class SheetOrdersService {
       const sourceOrder = await tx.sheetOrder.update({
         where: { id: orderId },
         data: {
+          ...senderTotals,
           handoverState: 'TRANSFERRED',
           handoverTargetEmployeeId: auth.employeeId,
           handoverClaimedAt: now,
@@ -1954,7 +1956,7 @@ export class SheetOrdersService {
           shiftPeriod: activeShift.shiftPeriod ?? order.shiftPeriod,
           categoryId: order.categoryId,
           sourceId: order.sourceId,
-          statusId: claimedStatus?.id ?? order.statusId,
+          statusId: claimedStatus?.id ?? null,
           accountId: order.accountId,
           accountName: order.accountName,
           telegram: order.telegram,
@@ -1983,7 +1985,7 @@ export class SheetOrdersService {
           handoverClaimedAt: now,
           handoverComment: order.handoverComment,
           handoverInitialRemainingRub: transferRub,
-          handoverInitialPaidRub: order.handoverInitialPaidRub ?? order.paidRub,
+          handoverInitialPaidRub: senderTotals.paidRub,
           ...(order.phones?.length
             ? {
                 phones: {
@@ -2012,7 +2014,7 @@ export class SheetOrdersService {
           fromEmployeeId: order.handoverFromEmployeeId ?? order.employeeId,
           fromShiftId: order.handoverFromShiftId ?? order.shiftId,
           originalRubAmount: order.rubAmount.toString(),
-          originalPaidRub: order.paidRub.toString(),
+          originalPaidRub: senderTotals.paidRub,
         },
         newData: {
           toEmployeeId: auth.employeeId,
