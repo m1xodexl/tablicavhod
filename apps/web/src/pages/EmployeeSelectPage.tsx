@@ -7,14 +7,14 @@ import {
   EmployeeDto,
   EmployeeRole,
   SHIFT_STATUS_LABELS,
-  SheetShiftPeriod,
+  isShiftPeriodOver,
   ShiftStatus,
   formatDateTime,
 } from '@processing/shared';
 import { api } from '../shared/api/client';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
 import { Brand, Button, Input, cn } from '../shared/ui/primitives';
-import { SHIFT_PERIOD_OPTIONS, ShiftPeriodBadge } from '../widgets/StartShiftModal';
+import { CurrentPeriod, ShiftPeriodBadge, useShiftClock } from '../widgets/StartShiftModal';
 
 export function EmployeeSelectPage() {
   const navigate = useNavigate();
@@ -25,7 +25,7 @@ export function EmployeeSelectPage() {
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(lastEmployeeId);
-  const [shiftPeriod, setShiftPeriod] = useState<SheetShiftPeriod | null>(null);
+  const now = useShiftClock();
   const [password, setPassword] = useState('');
 
   const {
@@ -36,6 +36,7 @@ export function EmployeeSelectPage() {
   } = useQuery({
     queryKey: ['employees'],
     queryFn: () => api.get<EmployeeDto[]>('/employees'),
+    refetchOnWindowFocus: 'always',
   });
 
   const filtered = useMemo(() => {
@@ -48,13 +49,11 @@ export function EmployeeSelectPage() {
     mutationFn: async ({
       empId,
       startShift,
-      period,
       pwd,
       hasPwd,
     }: {
       empId: string;
       startShift: boolean;
-      period?: SheetShiftPeriod | null;
       pwd: string;
       hasPwd: boolean;
     }) => {
@@ -69,8 +68,12 @@ export function EmployeeSelectPage() {
         auth.employee.displayName,
         auth.employee.role,
       );
-      if (startShift) {
-        await api.post('/shifts/start', period ? { shiftPeriod: period } : {});
+      if (startShift && !auth.employee.activeShiftId) {
+        try {
+          await api.post('/shifts/start', {});
+        } catch (error) {
+          pushToast({ title: 'Не удалось начать смену', description: (error as Error).message, variant: 'danger' });
+        }
       }
       return auth.employee;
     },
@@ -86,6 +89,7 @@ export function EmployeeSelectPage() {
 
   const selectedEmployee = employees.find((e) => e.id === selectedId) ?? null;
 
+  const previousShift = selectedEmployee?.activeShiftStartedAt && isShiftPeriodOver(selectedEmployee.activeShiftStartedAt, now);
   const isAdmin =
     selectedEmployee?.role === EmployeeRole.ADMIN ||
     selectedEmployee?.role === EmployeeRole.TECH_ADMIN;
@@ -134,6 +138,7 @@ export function EmployeeSelectPage() {
                 </div>
               ) : (
                 filtered.map((emp) => {
+                  const expired = emp.activeShiftStartedAt && isShiftPeriodOver(emp.activeShiftStartedAt, now);
                   const isSelected = emp.id === selectedId;
                   const initials = emp.displayName
                     .split(' ')
@@ -149,7 +154,6 @@ export function EmployeeSelectPage() {
                       onClick={() => {
                         if (!isSelected) {
                           setPassword('');
-                          setShiftPeriod(null);
                           setSelectedId(emp.id);
                         }
                       }}
@@ -186,13 +190,13 @@ export function EmployeeSelectPage() {
                           <span
                             className={cn(
                               'status-pill px-2 py-0.5 text-[11px] font-bold',
-                              emp.shiftStatus === ShiftStatus.WORKING ||
-                                emp.shiftStatus === ShiftStatus.ON_BREAK
+                              expired ? 'bg-warning/10 text-warning' :
+                              emp.shiftStatus === ShiftStatus.WORKING || emp.shiftStatus === ShiftStatus.ON_BREAK
                                 ? 'bg-[var(--success-muted)] text-success'
                                 : 'bg-elevated text-text-muted',
                             )}
                           >
-                            {SHIFT_STATUS_LABELS[emp.shiftStatus]}
+                            {expired ? 'Завершить' : SHIFT_STATUS_LABELS[emp.shiftStatus]}
                           </span>
                         </div>
                       )}
@@ -235,47 +239,17 @@ export function EmployeeSelectPage() {
               </div>
             )}
 
-            {selectedEmployee &&
-              !isAdmin &&
-              selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT && (
-                <div className="space-y-2">
-                  <div className="text-[12px] font-medium text-text-primary">
-                    Выберите смену перед началом работы:
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {SHIFT_PERIOD_OPTIONS.map((opt) => {
-                      const Icon = opt.icon;
-                      const active = shiftPeriod === opt.value;
-                      return (
-                        <button
-                          aria-pressed={active}
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setShiftPeriod(opt.value)}
-                          className={cn(
-                            'flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-[12px] font-medium transition-colors',
-                            active
-                              ? 'border-accent bg-accent/15 text-text-primary'
-                              : 'border-border bg-surface text-text-secondary hover:bg-hover hover:text-text-primary',
-                          )}
-                        >
-                          <Icon
-                            className={cn(
-                              'h-3.5 w-3.5',
-                              active ? 'text-accent' : 'text-text-muted',
-                            )}
-                          />
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+            {selectedEmployee && !isAdmin && selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT && <CurrentPeriod />}
+            {previousShift && selectedEmployee?.activeShiftStartedAt && (
+              <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
+                Смена от {formatDateTime(selectedEmployee.activeShiftStartedAt, 'Europe/Moscow', 'datetime')} МСК ещё открыта.
+                Войдите, чтобы закрыть или передать нерелизы и завершить смену.
+              </div>
+            )}
 
             {selectedEmployee && (
               <div className="login-actions">
-                <Button
+                {!previousShift && <Button
                   variant={isAdmin ? 'primary' : 'secondary'}
                   disabled={
                     !selectedEmployee ||
@@ -293,7 +267,7 @@ export function EmployeeSelectPage() {
                   }
                 >
                   {isAdmin ? 'Войти' : 'Войти без смены'}
-                </Button>
+                </Button>}
                 {!isAdmin && (
                   <Button
                     variant="primary"
@@ -302,24 +276,19 @@ export function EmployeeSelectPage() {
                       enterMutation.isPending ||
                       (selectedEmployee.hasPassword
                         ? password.length === 0
-                        : password.length < 6) ||
-                      (selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT && !shiftPeriod)
+                        : password.length < 6)
                     }
                     onClick={() =>
                       selectedEmployee &&
                       enterMutation.mutate({
                         empId: selectedEmployee.id,
-                        startShift: true,
-                        period:
-                          selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT
-                            ? shiftPeriod
-                            : null,
+                        startShift: selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT,
                         pwd: password,
                         hasPwd: Boolean(selectedEmployee.hasPassword),
                       })
                     }
                   >
-                    {selectedEmployee && selectedEmployee.shiftStatus !== ShiftStatus.NOT_IN_SHIFT
+                    {previousShift ? 'Войти для завершения смены' : selectedEmployee && selectedEmployee.shiftStatus !== ShiftStatus.NOT_IN_SHIFT
                       ? 'Продолжить смену'
                       : 'Войти и начать смену'}
                   </Button>

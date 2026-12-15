@@ -1,6 +1,4 @@
 import {
-  BadRequestException,
-  Body,
   ConflictException,
   Controller,
   ForbiddenException,
@@ -20,11 +18,12 @@ import {
   SheetOrderDto,
   SheetPaymentStatus,
   aggregateVhodAnalytics,
+  getShiftPeriodFromDate,
+  isShiftPeriodOver,
   parseCalendarDateBoundary,
   sumScaled,
 } from '@processing/shared';
 import { Subject } from 'rxjs';
-import { z } from 'zod';
 import {
   AuthenticatedContext,
   CurrentEmployee,
@@ -32,17 +31,9 @@ import {
   Roles,
   RolesGuard,
   SessionGuard,
-  ZodValidationPipe,
 } from '../../common/auth-and-validation';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.module';
-
-const startShiftSchema = z
-  .object({
-    shiftPeriod: z.enum(['MORNING', 'EVENING', 'NIGHT']).optional(),
-  })
-  .optional()
-  .default({});
 
 function summarizeShiftOrders(orders: Array<{ rubAmount: Prisma.Decimal; usdtAmount: Prisma.Decimal; profitUsdt: Prisma.Decimal }>) {
   const totalRub = sumScaled(orders.map((order) => order.rubAmount.toString()), 2);
@@ -95,8 +86,10 @@ export class ShiftsService {
       where: { employeeId, status: { in: [ShiftStatus.WORKING, ShiftStatus.ON_BREAK] } },
       include: { breaks: { orderBy: { startedAt: 'asc' } } },
     });
-    if (!shift) return null;
+    return shift ? this.describeShift(shift) : null;
+  }
 
+  private describeShift(shift: Prisma.ShiftGetPayload<{ include: { breaks: true } }>) {
     const times = this.computeTimes(shift.startedAt, null, shift.breaks);
     return {
       id: shift.id,
@@ -105,6 +98,7 @@ export class ShiftsService {
       shiftPeriod: shift.shiftPeriod ?? null,
       shiftPeriodNeedsReview: shift.shiftPeriod === null,
       startedAt: shift.startedAt.toISOString(),
+      periodEnded: isShiftPeriodOver(shift.startedAt),
       endedAt: null,
       breaks: shift.breaks.map((b) => ({
         id: b.id,
@@ -116,7 +110,7 @@ export class ShiftsService {
     };
   }
 
-  async startShift(employeeId: string, shiftPeriod?: SheetShiftPeriod) {
+  async startShift(employeeId: string) {
     const emp = await this.prisma.employee?.findUnique?.({
       where: { id: employeeId },
       select: { role: true },
@@ -125,40 +119,26 @@ export class ShiftsService {
       throw new ForbiddenException('Администраторам не требуется открывать смену');
     }
 
-    const existing = await this.prisma.shift.findFirst({
-      where: { employeeId, status: { in: [ShiftStatus.WORKING, ShiftStatus.ON_BREAK] } },
-      include: { breaks: { orderBy: { startedAt: 'asc' } } },
-    });
-    if (existing) {
-      const times = this.computeTimes(existing.startedAt, null, existing.breaks);
-      return {
-        resumed: true,
-        shift: {
-          id: existing.id,
-          employeeId: existing.employeeId,
-          status: existing.status,
-          shiftPeriod: existing.shiftPeriod ?? null,
-          shiftPeriodNeedsReview: existing.shiftPeriod === null,
-          startedAt: existing.startedAt.toISOString(),
-          endedAt: null,
-          breaks: existing.breaks.map((b) => ({
-            id: b.id,
-            shiftId: b.shiftId,
-            startedAt: b.startedAt.toISOString(),
-            endedAt: b.endedAt?.toISOString() ?? null,
-          })),
-          ...times,
-        },
-      };
-    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Два одновременных подтверждения из разных вкладок открывают одну смену.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'shift:' + employeeId}))`;
+      const existing = await tx.shift.findFirst({
+        where: { employeeId, status: { in: [ShiftStatus.WORKING, ShiftStatus.ON_BREAK] } },
+        include: { breaks: { orderBy: { startedAt: 'asc' } } },
+      });
+      if (existing) {
+        const shift = this.describeShift(existing);
+        if (shift.periodEnded) {
+          throw new ConflictException('Период закончился. Завершите предыдущую смену и начните новую.');
+        }
+        return { resumed: true, shift };
+      }
 
-    if (!shiftPeriod) {
-      throw new BadRequestException('Выберите смену перед началом работы: Утро, Вечер или Ночь');
-    }
-
-    const created = await this.prisma.$transaction(async (tx) => {
+      const startedAt = new Date();
+      const shiftPeriod = getShiftPeriodFromDate(startedAt);
       const shift = await tx.shift.create({
-        data: { employeeId, status: ShiftStatus.WORKING, shiftPeriod },
+        data: { employeeId, status: ShiftStatus.WORKING, shiftPeriod, startedAt },
+        include: { breaks: true },
       });
       await this.audit.log(tx, {
         employeeId,
@@ -168,26 +148,11 @@ export class ShiftsService {
         entityId: shift.id,
         newData: { shiftPeriod },
       });
-      return shift;
+      return { resumed: false, shift: this.describeShift(shift) };
     });
 
-    this.shiftEvents$.next({ employeeId });
-    return {
-      resumed: false,
-      shift: {
-        id: created.id,
-        employeeId: created.employeeId,
-        status: created.status,
-        shiftPeriod: created.shiftPeriod ?? null,
-        shiftPeriodNeedsReview: created.shiftPeriod === null,
-        startedAt: created.startedAt.toISOString(),
-        endedAt: null,
-        breaks: [],
-        durationSeconds: 0,
-        workingSeconds: 0,
-        breakSeconds: 0,
-      },
-    };
+    if (!result.resumed) this.shiftEvents$.next({ employeeId });
+    return result;
   }
 
   private async findBlockingUnreleasedOrders(tx: any, shiftId: string) {
@@ -698,11 +663,8 @@ export class ShiftsController {
   }
 
   @Post('start')
-  start(
-    @CurrentEmployee() auth: AuthenticatedContext,
-    @Body(new ZodValidationPipe(startShiftSchema)) body: z.infer<typeof startShiftSchema>,
-  ) {
-    return this.shifts.startShift(auth.employeeId, body.shiftPeriod as SheetShiftPeriod | undefined);
+  start(@CurrentEmployee() auth: AuthenticatedContext) {
+    return this.shifts.startShift(auth.employeeId);
   }
 
   @Get(':id/finish-check')

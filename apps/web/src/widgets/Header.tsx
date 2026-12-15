@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Play, Power, Search } from '../shared/ui/icons';
 import {
   EmployeeRole,
   SHIFT_STATUS_LABELS,
-  SheetShiftPeriod,
+  formatDateTime,
   ShiftDto,
   ShiftStatus,
   formatDurationClock,
@@ -29,21 +29,32 @@ export function Header({ title, shift, elapsedSeconds }: HeaderProps) {
   const pushToast = useWorkspaceStore((s) => s.pushToast);
   const [startModalOpen, setStartModalOpen] = useState(false);
   const [finishModalOpen, setFinishModalOpen] = useState(false);
+  const previousId = shift?.periodEnded ? shift.id : null;
+  useEffect(() => {
+    if (previousId) {
+      setStartModalOpen(false);
+      setFinishModalOpen(true);
+    }
+  }, [previousId]);
 
   const startShiftMut = useMutation({
-    mutationFn: (shiftPeriod: SheetShiftPeriod) => api.post('/shifts/start', { shiftPeriod }),
+    mutationFn: () => api.post('/shifts/start', {}),
     onSuccess: () => {
       setStartModalOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
       pushToast({ title: 'Смена начата', variant: 'success' });
     },
-    onError: (e: Error) =>
-      pushToast({ title: 'Ошибка', description: e.message, variant: 'danger' }),
+    onError: (e: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      pushToast({ title: 'Ошибка', description: e.message, variant: 'danger' });
+    },
   });
 
   const shiftStatus: ShiftStatus = shift ? (shift.status as ShiftStatus) : ShiftStatus.NOT_IN_SHIFT;
 
   return (
+    <>
     <header className="app-header shrink-0 border-b border-border bg-sidebar flex items-center justify-between gap-3">
       <div className="flex flex-1 items-center justify-between gap-3 min-w-0">
         <h1 className="text-[16px] md:text-[18px] font-extrabold tracking-tight text-text-primary leading-tight">
@@ -76,6 +87,11 @@ export function Header({ title, shift, elapsedSeconds }: HeaderProps) {
             >
               <Play className="h-3.5 w-3.5" />
               Начать смену
+            </Button>
+          ) : shift.periodEnded ? (
+            <Button size="sm" variant="secondary" onClick={() => setFinishModalOpen(true)}>
+              <Power className="h-3.5 w-3.5 text-warning" />
+              Завершить смену
             </Button>
           ) : (
             <DropdownMenu.Root>
@@ -118,13 +134,21 @@ export function Header({ title, shift, elapsedSeconds }: HeaderProps) {
         open={startModalOpen}
         isPending={startShiftMut.isPending}
         onClose={() => setStartModalOpen(false)}
-        onConfirm={(period) => startShiftMut.mutate(period)}
+        onConfirm={() => startShiftMut.mutate()}
       />
       <FinishShiftModal
         shift={shift}
         open={finishModalOpen}
         onClose={() => setFinishModalOpen(false)}
+        onStartNext={() => { setFinishModalOpen(false); setStartModalOpen(true); }}
       />
     </header>
+    {shift?.periodEnded && (
+      <div role="status" className="shrink-0 border-b border-warning/30 bg-warning/10 px-4 py-2 text-[12px] text-warning">
+        Смена от {formatDateTime(shift.startedAt, 'Europe/Moscow', 'datetime')} МСК ещё открыта.
+        Закройте или передайте нерелизы и завершите смену, чтобы принимать новые заявки.
+      </div>
+    )}
+    </>
   );
 }

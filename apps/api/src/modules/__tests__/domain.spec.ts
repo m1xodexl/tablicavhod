@@ -265,69 +265,63 @@ describe('Manual Accounting Domain Rules', () => {
     subEmp2.unsubscribe();
   });
 
-  it('requires shiftPeriod on new shift start, preserves period on resume, and flags legacy null shifts for review', async () => {
-    const createdShifts: any[] = [];
-    const shiftFindFirst = vi.fn();
-    const prismaMock = {
-      shift: {
-        findFirst: shiftFindFirst,
-        create: vi.fn().mockImplementation(async ({ data }: any) => {
-          const row = {
-            id: `sh-${createdShifts.length + 1}`,
-            employeeId: data.employeeId,
-            status: data.status,
-            shiftPeriod: data.shiftPeriod,
-            startedAt: new Date('2026-11-30T10:00:00.000Z'),
-          };
-          createdShifts.push(row);
-          return row;
-        }),
-      },
-      $transaction: async (cb: any) => cb(prismaMock),
-    } as any;
-    const auditMock = { log: vi.fn() } as any;
-    const shiftsService = new ShiftsService(prismaMock, auditMock);
-
-    // 1. Новая смена без выбора периода отклоняется
-    shiftFindFirst.mockResolvedValueOnce(null);
-    await expect(shiftsService.startShift('emp1')).rejects.toThrow(
-      'Выберите смену перед началом работы: Утро, Вечер или Ночь',
-    );
-
-    // 2. Выбор каждого из периодов (MORNING, EVENING, NIGHT) сохраняется в БД
-    for (const period of ['MORNING', 'EVENING', 'NIGHT'] as const) {
-      shiftFindFirst.mockResolvedValueOnce(null);
-      const res = await shiftsService.startShift('emp1', period);
-      expect(res.resumed).toBe(false);
-      expect(res.shift.shiftPeriod).toBe(period);
-      expect(res.shift.shiftPeriodNeedsReview).toBe(false);
+  it('определяет период по МСК и возобновляет смену только в том же интервале', async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+    const create = vi.fn().mockImplementation(({ data }) => ({ ...data, id: 'sh1', breaks: [] }));
+    const db = {
+      shift: { findFirst, create },
+      $executeRaw: vi.fn(),
+      $transaction: (fn: any) => fn(db),
+    };
+    const service = new ShiftsService(db as any, { log: vi.fn() } as any);
+    vi.useFakeTimers();
+    try {
+      for (const [hour, expected] of [['00', 'NIGHT'], ['08', 'MORNING'], ['16', 'EVENING']]) {
+        vi.setSystemTime(new Date(`2026-12-11T${hour}:00:00+03:00`));
+        const result = await service.startShift('emp1');
+        expect(result).toMatchObject({ resumed: false, shift: { shiftPeriod: expected, periodEnded: false } });
+      }
+      const open = {
+        id: 'sh1', employeeId: 'emp1', status: 'WORKING', shiftPeriod: 'EVENING',
+        startedAt: new Date('2026-12-11T16:00:00+03:00'), breaks: [],
+      };
+      findFirst.mockResolvedValue(open);
+      vi.setSystemTime(new Date('2026-12-11T23:59:59+03:00'));
+      expect((await service.startShift('emp1')).resumed).toBe(true);
+      vi.setSystemTime(new Date('2026-12-12T00:00:00+03:00'));
+      await expect(service.startShift('emp1')).rejects.toThrow('Завершите предыдущую смену');
+      expect(await service.getCurrentShift('emp1')).toMatchObject({ id: 'sh1', periodEnded: true });
+      findFirst.mockResolvedValue({ ...open, shiftPeriod: null, status: 'ON_BREAK' });
+      vi.setSystemTime(new Date('2026-12-12T16:00:00+03:00'));
+      expect(await service.getCurrentShift('emp1')).toMatchObject({ periodEnded: true, shiftPeriodNeedsReview: true });
+      await expect(service.startShift('emp1')).rejects.toThrow('Завершите предыдущую смену');
+      expect(create).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
     }
+  });
 
-    // 3. Возобновление уже начатой смены сохраняет её прежний период
-    shiftFindFirst.mockResolvedValueOnce({
-      id: 'sh-night',
-      employeeId: 'emp1',
-      status: 'WORKING',
-      shiftPeriod: 'NIGHT',
-      startedAt: new Date('2026-11-30T01:00:00.000Z'),
-      breaks: [],
-    });
-    const resumed = await shiftsService.startShift('emp1', 'MORNING');
-    expect(resumed.resumed).toBe(true);
-    expect(resumed.shift.shiftPeriod).toBe('NIGHT');
-
-    // 4. Старая смена с неопределённым периодом (null) отмечается как требующая проверки
-    shiftFindFirst.mockResolvedValueOnce({
-      id: 'sh-legacy',
-      employeeId: 'emp1',
-      status: 'WORKING',
-      shiftPeriod: null,
-      startedAt: new Date('2026-11-28T12:00:00.000Z'),
-      breaks: [],
-    });
-    const legacy = await shiftsService.getCurrentShift('emp1');
-    expect(legacy?.shiftPeriod).toBeNull();
-    expect(legacy?.shiftPeriodNeedsReview).toBe(true);
+  it('блокирует новые заявки и получение передачек в прошлом периоде', async () => {
+    const previous = {
+      id: 'old', employeeId: 'emp1', status: 'WORKING', shiftPeriod: 'NIGHT',
+      startedAt: new Date(Date.now() - 86_400_000),
+    };
+    const db = {
+      shift: { findFirst: async () => previous, findUnique: async () => previous },
+      systemSettings: { findFirst: async () => null },
+      orderStatusConfig: { findFirst: async () => null },
+      sheetOrder: { create: vi.fn() },
+      $queryRaw: vi.fn().mockResolvedValue([previous]),
+      $transaction: (fn: any) => fn(db),
+    };
+    const service = new SheetOrdersService(db as any, { log: vi.fn() } as any);
+    for (const role of [EmployeeRole.EMPLOYEE, EmployeeRole.TEAM_LEAD]) {
+      const auth = { employeeId: 'emp1', employeeName: 'Иван', role, sessionId: 's1' };
+      await expect(service.create(auth, { rubAmount: '100' })).rejects.toThrow('Период закончился');
+      await expect(service.create(auth, { rubAmount: '100', shiftId: 'old' })).rejects.toThrow('Период закончился');
+      await expect(service.claimHandover(auth, 'order')).rejects.toThrow('Период закончился');
+    }
+    expect(db.sheetOrder.create).not.toHaveBeenCalled();
   });
 
   it('assigns active shift period to new orders and applies matching shift merchant coefficient', async () => {
@@ -339,6 +333,7 @@ describe('Manual Accounting Domain Rules', () => {
       let createdOrder: any = null;
       const paymentCreateCalls: any[] = [];
       const prismaMock: any = {
+        $queryRaw: async () => [{ status: 'WORKING', startedAt: new Date() }],
         shift: {
           findFirst: vi.fn().mockResolvedValue({
             id: `sh-${period}`,

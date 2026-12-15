@@ -495,7 +495,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const [statusId, setStatusId] = useState('');
   const [accountId, setAccountId] = useState('');
   const [employeeId, setEmployeeId] = useState('');
-  const [shiftScope, setShiftScope] = useState<'current' | 'all'>(isManager ? 'all' : 'current');
+  const [shiftScope, setShiftScope] = useState<'current' | 'all'>(isManager && !ownOrders ? 'all' : 'current');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [panelInitialTab, setPanelInitialTab] = useState<'info' | 'payments'>('info');
   const [openPhonesOrderId, setOpenPhonesOrderId] = useState<string | null>(null);
@@ -610,7 +610,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const handoversBadgeCount = handoversBadgeData?.totalCount ?? 0;
 
   const { data: sheetData, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['sheet-orders', shiftScope, debouncedSearch, sourceId, statusId, accountId, employeeId, currentEmployeeId, ownOrders, teamOrders, onlyLost, page],
+    queryKey: ['sheet-orders', shiftScope, shiftScope === 'current' ? shift?.id : null, debouncedSearch, sourceId, statusId, accountId, employeeId, currentEmployeeId, ownOrders, teamOrders, onlyLost, page],
     queryFn: () => api.get<SheetOrdersResponse>(`/sheet-orders?${listParams.toString()}`),
     enabled: !ownOrders || Boolean(currentEmployeeId),
   });
@@ -645,6 +645,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       pushToast({ title: `Создана заявка №${visibleNumber(res.order)}`, variant: 'success' });
     },
     onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: ['shifts'] });
       pushToast({
         title: 'Не удалось создать заявку',
         description: err instanceof ApiError ? err.message : undefined,
@@ -857,8 +858,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           {!teamOrders && role !== EmployeeRole.ADMIN && <div className="flex shrink-0 items-center">
             <Button
               variant="primary"
-              disabled={isReadOnlyShift || createOrderMut.isPending}
-              title={isReadOnlyShift ? 'Начните смену для создания заявок' : undefined}
+              disabled={isReadOnlyShift || (ownOrders && !shift) || shift?.periodEnded || createOrderMut.isPending}
+              title={shift?.periodEnded ? 'Завершите предыдущую смену и начните новую' : !shift ? 'Начните смену для создания заявок' : undefined}
               onClick={() => createOrderMut.mutate()}
               className="workspace-press w-full h-[40px] px-5 text-[13px] font-bold"
             >

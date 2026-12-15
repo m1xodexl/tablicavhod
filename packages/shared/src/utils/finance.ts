@@ -468,21 +468,26 @@ export function calculateSheetOrderVhod(params: {
   };
 }
 
-/**
- * Определяет смену (Ночь 00:00–07:59, Утро 08:00–15:59, Вечер 16:00–23:59 МСК) по времени.
- */
+// Рабочие периоды начинаются в 00:00, 08:00 и 16:00 по Москве (UTC+3).
+const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
+const SHIFT_PERIOD_MS = 8 * 60 * 60 * 1000;
+const SHIFT_PERIODS = ['NIGHT', 'MORNING', 'EVENING'] as const;
+
+function shiftWindow(timeMs: number) {
+  return Math.floor((timeMs + MSK_OFFSET_MS) / SHIFT_PERIOD_MS);
+}
+
 export function getShiftPeriodFromDate(date: Date = new Date()): 'NIGHT' | 'MORNING' | 'EVENING' {
-  const mskHour =
-    Number(
-      new Intl.DateTimeFormat('en-GB', {
-        hour: '2-digit',
-        hour12: false,
-        timeZone: 'Europe/Moscow',
-      }).format(date),
-    ) % 24;
-  if (mskHour < 8) return 'NIGHT';
-  if (mskHour < 16) return 'MORNING';
-  return 'EVENING';
+  return SHIFT_PERIODS[shiftWindow(date.getTime()) % SHIFT_PERIODS.length]!;
+}
+
+/** Абсолютная граница учитывает и дату, в том числе при входе в тот же период через сутки. */
+export function getShiftPeriodEnd(startedAt: Date | string): number {
+  return (shiftWindow(new Date(startedAt).getTime()) + 1) * SHIFT_PERIOD_MS - MSK_OFFSET_MS;
+}
+
+export function isShiftPeriodOver(startedAt: Date | string, nowMs = Date.now()): boolean {
+  return nowMs >= getShiftPeriodEnd(startedAt);
 }
 
 /**

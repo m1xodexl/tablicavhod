@@ -1,29 +1,43 @@
-import { useState } from 'react';
-import { Moon, Play, Sun, Sunset, X } from '../shared/ui/icons';
-import { SHEET_SHIFT_PERIOD_LABELS, SheetShiftPeriod } from '@processing/shared';
-import { Button, cn } from '../shared/ui/primitives';
+import { useEffect, useState } from 'react';
+import { Moon, Play, Sun, Sunset } from '../shared/ui/icons';
+import { getShiftPeriodEnd, getShiftPeriodFromDate, SHEET_SHIFT_PERIOD_LABELS, SheetShiftPeriod } from '@processing/shared';
+import { serverNow } from '../shared/api/client';
+import { Button, Modal, cn } from '../shared/ui/primitives';
 
-export const SHIFT_PERIOD_OPTIONS: Array<{
-  value: SheetShiftPeriod;
-  label: string;
-  icon: typeof Sun;
-}> = [
-  {
-    value: 'MORNING',
-    label: 'Утро',
-    icon: Sun,
-  },
-  {
-    value: 'EVENING',
-    label: 'Вечер',
-    icon: Sunset,
-  },
-  {
-    value: 'NIGHT',
-    label: 'Ночь',
-    icon: Moon,
-  },
-];
+const periods = {
+  MORNING: { hours: '08:00–16:00', icon: Sun },
+  EVENING: { hours: '16:00–00:00', icon: Sunset },
+  NIGHT: { hours: '00:00–08:00', icon: Moon },
+};
+
+export function useShiftClock() {
+  const [, refresh] = useState(0);
+  const now = serverNow();
+  const end = getShiftPeriodEnd(new Date(now));
+  useEffect(() => {
+    const update = () => refresh((n) => n + 1);
+    const timer = window.setTimeout(update, Math.max(0, end - serverNow()) + 50);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, [end]);
+  return now;
+}
+
+export function CurrentPeriod() {
+  const now = useShiftClock();
+  const period = getShiftPeriodFromDate(new Date(now));
+  const { icon: Icon, hours } = periods[period];
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-3" role="status">
+      <Icon className="h-5 w-5 shrink-0 text-accent" />
+      <strong className="text-[14px]">{SHEET_SHIFT_PERIOD_LABELS[period]}</strong>
+      <span className="ml-auto text-[12px] text-text-secondary tabular-nums">{hours} МСК</span>
+    </div>
+  );
+}
 
 export function ShiftPeriodBadge({
   shiftPeriod,
@@ -73,75 +87,19 @@ export function StartShiftModal({
   open: boolean;
   isPending?: boolean;
   onClose: () => void;
-  onConfirm: (shiftPeriod: SheetShiftPeriod) => void;
+  onConfirm: () => void;
 }) {
-  const [selected, setSelected] = useState<SheetShiftPeriod | null>(null);
-
-  if (!open) return null;
-
   return (
-    <div className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="w-full max-w-[440px] dialog-panel rounded-lg border border-border bg-surface shadow-2xl">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h3 className="text-[14px] font-semibold text-text-primary">Выбор смены перед началом работы</h3>
-          <button
-            aria-label="Закрыть" type="button"
-            onClick={onClose}
-            className="rounded-sm p-1 text-text-muted hover:bg-hover hover:text-text-primary"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-2.5">
-          {SHIFT_PERIOD_OPTIONS.map((opt) => {
-            const Icon = opt.icon;
-            const active = selected === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setSelected(opt.value)}
-                className={cn(
-                  'w-full flex items-center gap-3 rounded-md border px-3.5 py-3 text-left transition-colors',
-                  active
-                    ? 'border-accent bg-accent/15 text-text-primary'
-                    : 'border-border bg-elevated/50 text-text-secondary hover:bg-hover hover:text-text-primary',
-                )}
-              >
-                <span
-                  className={cn(
-                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border',
-                    active
-                      ? 'border-accent/50 bg-accent/20 text-accent'
-                      : 'border-border bg-surface text-text-muted',
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-semibold text-text-primary">{opt.label}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={isPending}>
-            Отмена
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!selected || isPending}
-            onClick={() => selected && onConfirm(selected)}
-          >
-            <Play className="h-3.5 w-3.5" />
-            Начать смену
-          </Button>
-        </div>
+    <Modal open={open} onOpenChange={(value) => { if (!value && !isPending) onClose(); }}
+      title="Начало смены" description="Период определяется по московскому времени." maxWidth="max-w-[440px]">
+      <CurrentPeriod />
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={onClose} disabled={isPending}>Отмена</Button>
+        <Button variant="primary" size="sm" disabled={isPending} onClick={onConfirm}>
+          <Play className="h-3.5 w-3.5" />
+          Начать смену
+        </Button>
       </div>
-    </div>
+    </Modal>
   );
 }

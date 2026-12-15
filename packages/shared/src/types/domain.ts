@@ -27,6 +27,7 @@ export interface ShiftBreakDto {
 
 export interface ShiftDto {
   id: string;
+  periodEnded?: boolean;
   employeeId: string;
   employeeName?: string;
   status: ShiftStatus;

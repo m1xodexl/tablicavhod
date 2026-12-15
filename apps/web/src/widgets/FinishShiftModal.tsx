@@ -33,11 +33,13 @@ export function FinishShiftModal({
   open,
   onClose,
   onFinished,
+  onStartNext,
 }: {
   shift: ShiftDto | null;
   open: boolean;
   onClose: () => void;
   onFinished?: (report: ShiftSummaryDto) => void;
+  onStartNext?: () => void;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -45,13 +47,14 @@ export function FinishShiftModal({
   const role = useWorkspaceStore((s) => s.employeeRole) ?? EmployeeRole.EMPLOYEE;
   const [serverError, setServerError] = useState<string | null>(null);
   const [finishedReport, setFinishedReport] = useState<ShiftSummaryDto | null>(null);
+  const [offerNext, setOfferNext] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
 
   useEffect(() => {
     setServerError(null);
   }, [open, shift?.id]);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['shifts', 'finish-check', shift?.id],
     queryFn: () => api.get<FinishCheckResponse>(`/shifts/${shift!.id}/finish-check`),
     enabled: open && Boolean(shift?.id) && !finishedReport,
@@ -70,6 +73,7 @@ export function FinishShiftModal({
         onFinished(report);
         onClose();
       } else {
+        setOfferNext(Boolean(shift?.periodEnded));
         setFinishedReport(report);
       }
     },
@@ -141,7 +145,7 @@ export function FinishShiftModal({
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3">
             <Button variant="secondary" size="sm" disabled={exportingReport} onClick={async () => {
               setExportingReport(true);
               try {
@@ -159,10 +163,11 @@ export function FinishShiftModal({
               size="sm"
               onClick={() => {
                 setFinishedReport(null);
-                onClose();
+                if (offerNext && onStartNext) onStartNext();
+                else onClose();
               }}
             >
-              Закрыть
+              {offerNext && onStartNext ? 'Перейти к новой смене' : 'Закрыть'}
             </Button>
           </div>
         </div>
@@ -171,7 +176,7 @@ export function FinishShiftModal({
   }
 
   const blocking = data?.blockingOrders ?? [];
-  const canFinish = Boolean(data?.canFinish) && !isLoading && !isError;
+  const canFinish = Boolean(data?.canFinish) && !isFetching && !isError;
 
   const openOrder = (orderId: string) => {
     onClose();
@@ -185,7 +190,7 @@ export function FinishShiftModal({
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
             <Power className="h-4 w-4 text-danger" />
-            <h3 className="text-[14px] font-semibold text-text-primary">Завершение смены</h3>
+            <h3 className="text-[14px] font-semibold text-text-primary">{shift?.periodEnded ? 'Завершите предыдущую смену' : 'Завершение смены'}</h3>
           </div>
           <button
             aria-label="Закрыть" type="button"
@@ -197,6 +202,12 @@ export function FinishShiftModal({
         </div>
 
         <div className="p-4 space-y-3">
+          {shift?.periodEnded && (
+            <p className="text-[12px] leading-5 text-text-secondary">
+              Смена началась {formatDateTime(shift.startedAt, 'Europe/Moscow', 'datetime')} МСК.
+              Период уже закончился. Завершите смену, чтобы сохранить отчёт и начать новую.
+            </p>
+          )}
           {isLoading ? (
             <div className="py-4 text-center text-[12px] text-text-muted">
               Проверка незакрытых заявок смены...
@@ -266,7 +277,7 @@ export function FinishShiftModal({
 
         <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
           <Button variant="secondary" size="sm" onClick={onClose} disabled={finishMut.isPending}>
-            Отмена
+            {shift?.periodEnded ? 'Вернуться' : 'Отмена'}
           </Button>
           <Button
             variant="danger"

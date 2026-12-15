@@ -10,6 +10,10 @@ export class ApiError extends Error {
 
 const SESSION_KEY = 'pw_session_token';
 
+// Сверяем часы с сервером, даже если на устройстве сбиты дата или время.
+let serverOffsetMs = 0;
+export const serverNow = () => Date.now() + serverOffsetMs;
+
 export function getStoredSessionToken(): string | null {
   return localStorage.getItem(SESSION_KEY);
 }
@@ -31,6 +35,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   const response = await fetch(`/api/v1${path}`, { ...init, headers });
+  const responseTime = Date.parse(response.headers.get('Date') ?? '');
+  if (Number.isFinite(responseTime)) serverOffsetMs = responseTime - Date.now();
   if (!response.ok) {
     let message = `Ошибка сервера (${response.status})`;
     let code: string | undefined;

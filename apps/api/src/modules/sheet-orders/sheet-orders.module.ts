@@ -25,6 +25,7 @@ import {
   calculateSheetOrderVhod,
   calculateSheetPaymentEffectiveUsdt,
   getShiftPeriodFromDate,
+  isShiftPeriodOver,
   LostPaymentItemDto,
   LostPaymentsResponseDto,
   parseCalendarDateBoundary,
@@ -874,6 +875,20 @@ export class SheetOrdersService {
     return { profitPercent: cat.profitPercent.toString(), warning: null };
   }
 
+  // Не даём завершению смены и записи новой строки пройти одновременно.
+  private async lockReceivingShift(tx: Prisma.TransactionClient, id: string, employeeId: string) {
+    const [shift] = await tx.$queryRaw<Array<{ startedAt: Date; status: ShiftStatus }>>`
+      SELECT started_at AS "startedAt", status::text AS status FROM shifts
+      WHERE id = ${id}::uuid AND employee_id = ${employeeId}::uuid FOR UPDATE
+    `;
+    if (!shift || (shift.status !== ShiftStatus.WORKING && shift.status !== ShiftStatus.ON_BREAK)) {
+      throw new ConflictException('Смена уже завершена. Начните новую смену.');
+    }
+    if (isShiftPeriodOver(shift.startedAt)) {
+      throw new ConflictException('Период закончился. Завершите предыдущую смену и начните новую.');
+    }
+  }
+
   async create(auth: AuthenticatedContext, body: z.infer<typeof createSheetOrderSchema>) {
     if (auth.role === EmployeeRole.ADMIN) {
       throw new ForbiddenException('Администратор не может создавать заявки');
@@ -910,11 +925,10 @@ export class SheetOrdersService {
       shiftStartedAt = shiftRow.startedAt;
       shiftRowPeriod = shiftRow.shiftPeriod ?? null;
     }
-    if (auth.role === EmployeeRole.EMPLOYEE && !shiftId) {
-      throw new ForbiddenException('Смена не начата или уже завершена. Начните новую смену и выберите Утро, Вечер или Ночь.');
+    if ((auth.role === EmployeeRole.EMPLOYEE || auth.role === EmployeeRole.TEAM_LEAD) && !shiftId) {
+      throw new ForbiddenException('Сначала начните рабочую смену.');
     }
-    // Приоритет: явно переданный период -> период выбранной сотрудником смены -> fallback по времени (только если смены/периода нет)
-    const shiftPeriod = (body.shiftPeriod ?? shiftRowPeriod ?? getShiftPeriodFromDate(shiftStartedAt ?? new Date())) as SheetShiftPeriod;
+    const shiftPeriod = (shiftRowPeriod ?? body.shiftPeriod ?? getShiftPeriodFromDate(shiftStartedAt ?? new Date())) as SheetShiftPeriod;
 
     const [{ profitPercent, warning }, acc, bank, dailyDate, statusObj, sourceObj] = await Promise.all([
       this.resolveCategoryProfit(body.categoryId),
@@ -946,6 +960,7 @@ export class SheetOrdersService {
     });
 
     const created = await this.prisma.$transaction(async (tx) => {
+      if (shiftId) await this.lockReceivingShift(tx, shiftId, employeeId);
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe(
           'SELECT pg_advisory_xact_lock(hashtext($1))',
@@ -1868,7 +1883,7 @@ export class SheetOrdersService {
     });
     if (!activeShift) {
       throw new BadRequestException(
-        'У вас нет активной смены. Сначала начните смену и выберите «Утро», «Вечер» или «Ночь».',
+        'У вас нет активной смены. Сначала начните смену.',
       );
     }
 
@@ -1881,6 +1896,7 @@ export class SheetOrdersService {
     ]);
 
     const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockReceivingShift(tx, activeShift.id, auth.employeeId);
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }

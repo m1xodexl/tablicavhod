@@ -2,8 +2,8 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRightLeft, X } from './shared/ui/icons';
-import { EmployeeRole, LostPaymentsResponseDto, ShiftDto } from '@processing/shared';
-import { api } from './shared/api/client';
+import { EmployeeRole, LostPaymentsResponseDto, ShiftDto, isShiftPeriodOver } from '@processing/shared';
+import { api, serverNow } from './shared/api/client';
 import { useWorkspaceStore } from './shared/store/workspaceStore';
 import { ToastContainer } from './shared/ui/primitives';
 import { CommandPalette } from './widgets/CommandPalette';
@@ -45,11 +45,15 @@ function WorkspaceShell() {
   const employeeId = useWorkspaceStore((s) => s.employeeId);
   const [hiddenLost, setHiddenLost] = useState<string[]>([]);
 
-  const { data: shift = null } = useQuery({
+  const { data: currentShift = null } = useQuery({
     queryKey: ['shifts', 'current'],
     queryFn: () => api.get<ShiftDto | null>('/shifts/current'),
     enabled: Boolean(sessionToken),
+    refetchOnWindowFocus: 'always',
   });
+  const shift = currentShift && !currentShift.periodEnded && isShiftPeriodOver(currentShift.startedAt, serverNow())
+    ? { ...currentShift, periodEnded: true }
+    : currentShift;
 
   const { data: lostBannerData } = useQuery({
     queryKey: ['lost-payments', 'shift-banner'],
@@ -83,19 +87,19 @@ function WorkspaceShell() {
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   useEffect(() => {
-    if (!shift) {
+    if (!currentShift) {
       setElapsedSeconds(0);
       return;
     }
     const update = () => {
       setElapsedSeconds(
-        Math.max(0, Math.floor((Date.now() - new Date(shift.startedAt).getTime()) / 1000)),
+        Math.max(0, Math.floor((serverNow() - new Date(currentShift.startedAt).getTime()) / 1000)),
       );
     };
     update();
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
-  }, [shift]);
+  }, [currentShift]);
 
   // Синхронизация изменений заявок и потеряшек в реальном времени через заголовок x-session-token (без токена в URL)
   useEffect(() => {
@@ -214,7 +218,7 @@ function WorkspaceShell() {
         <Suspense fallback={<PageLoading />}><Routes>
           <Route
             path="/"
-            element={isEmployee ? <SheetWorkspacePage shift={shift} /> : <OverviewPage />}
+            element={isEmployee ? <SheetWorkspacePage key={shift?.id ?? 'idle'} shift={shift} /> : <OverviewPage />}
           />
           <Route path="/lost-payments" element={<LostPaymentsPage />} />
           <Route path="/handovers" element={<HandoversPage shift={shift} />} />
@@ -222,7 +226,7 @@ function WorkspaceShell() {
           {/* Management routes (blocked for Employee) */}
           {!isEmployee && (
             <>
-              <Route path="/sheet" element={<SheetWorkspacePage key="sheet" shift={shift} ownOrders={role === EmployeeRole.TEAM_LEAD} />} />
+              <Route path="/sheet" element={<SheetWorkspacePage key={shift?.id ?? 'sheet'} shift={shift} ownOrders={role === EmployeeRole.TEAM_LEAD} />} />
               {role === EmployeeRole.TEAM_LEAD && (
                 <Route path="/team-sheet" element={<SheetWorkspacePage key="team-sheet" shift={shift} teamOrders />} />
               )}

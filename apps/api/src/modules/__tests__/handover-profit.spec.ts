@@ -14,6 +14,7 @@ function setup() {
     payments: [{ rubAmount: '20000', rate: '100', usdtAmount: '190', coefficient: '1', effectiveUsdt: '190', createdAt: now }],
   };
   const db = {
+    $queryRaw: async () => [{ status: 'WORKING', startedAt: now }],
     sheetOrder: {
       findUnique: async () => source,
       update: async ({ data }: any) => Object.assign(source, data),

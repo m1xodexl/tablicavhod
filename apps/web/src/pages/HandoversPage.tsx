@@ -22,7 +22,6 @@ import {
   EmployeeRole,
   SHEET_SHIFT_PERIOD_LABELS,
   SheetOrderDto,
-  SheetShiftPeriod,
   ShiftDto,
   formatDateTime,
   formatRub,
@@ -99,13 +98,15 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
   });
 
   const startShiftMut = useMutation({
-    mutationFn: (shiftPeriod: SheetShiftPeriod) => api.post('/shifts/start', { shiftPeriod }),
+    mutationFn: () => api.post('/shifts/start', {}),
     onSuccess: () => {
       setStartShiftModalOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['shifts'] });
+      void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
       pushToast({ title: 'Смена начата — теперь можно забрать передачку', variant: 'success' });
     },
     onError: (err: unknown) => {
+      void queryClient.invalidateQueries({ queryKey: ['shifts'] });
       pushToast({
         title: 'Не удалось начать смену',
         description: err instanceof ApiError ? err.message : undefined,
@@ -127,6 +128,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
     },
     onError: (err: unknown) => {
       void queryClient.invalidateQueries({ queryKey: ['handovers'] });
+      void queryClient.invalidateQueries({ queryKey: ['shifts'] });
       pushToast({
         title: 'Не удалось забрать заявку',
         description: err instanceof ApiError ? err.message : undefined,
@@ -580,7 +582,8 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                       <Button
                         size="sm"
                         variant="primary"
-                        disabled={claimMut.isPending}
+                        disabled={claimMut.isPending || shift?.periodEnded}
+                        title={shift?.periodEnded ? 'Завершите предыдущую смену и начните новую' : undefined}
                         onClick={() => {
                           if (!shift) {
                             setStartShiftModalOpen(true);
@@ -605,7 +608,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
         open={startShiftModalOpen}
         isPending={startShiftMut.isPending}
         onClose={() => setStartShiftModalOpen(false)}
-        onConfirm={(period) => startShiftMut.mutate(period)}
+        onConfirm={() => startShiftMut.mutate()}
       />
     </div>
   );
