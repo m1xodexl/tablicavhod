@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus } from '../shared/ui/icons';
 import {
   AuditLogDto,
   EMPLOYEE_ROLE_LABELS,
@@ -66,10 +66,10 @@ export function EmployeesPage() {
   });
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="page-scroll flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
-          <h2 className="text-[16px] font-semibold text-text-primary">Сотрудники и роли</h2>
+          <h2 className="text-[17px] font-extrabold text-text-primary">Сотрудники и роли</h2>
           <p className="text-[12px] text-text-secondary">Управление командой и правами доступа</p>
         </div>
         {isAdmin && (
@@ -80,8 +80,8 @@ export function EmployeesPage() {
         )}
       </div>
 
-      <div className="rounded-[8px] border border-border bg-surface overflow-x-auto">
-        <table className="w-full border-collapse text-left text-[12px]">
+      <div className="rounded-lg border border-border bg-surface overflow-x-auto">
+        <table className="data-grid w-full border-collapse text-left text-[12px]">
           <thead className="border-b border-border bg-elevated/50 text-[11px] uppercase text-text-muted">
             <tr>
               <th className="px-3 py-2.5">Имя</th>
@@ -100,7 +100,7 @@ export function EmployeesPage() {
                     <select
                       value={e.role}
                       onChange={(ev) => updateMut.mutate({ id: e.id, patch: { role: ev.target.value } })}
-                      className="h-7 rounded-[4px] border border-border bg-elevated px-2 text-[12px]"
+                      className="h-7 rounded-sm border border-border bg-elevated px-2 text-[12px]"
                     >
                       {Object.values(EmployeeRole).map((r) => (
                         <option key={r} value={r}>{EMPLOYEE_ROLE_LABELS[r]}</option>
@@ -176,7 +176,7 @@ export function EmployeesPage() {
           </div>
           <div>
             <label className="block text-text-secondary mb-1">Роль</label>
-            <select value={role} onChange={(e) => setRole(e.target.value as EmployeeRole)} className="h-[34px] w-full rounded-[6px] border border-border bg-surface px-2">
+            <select value={role} onChange={(e) => setRole(e.target.value as EmployeeRole)} className="h-[34px] w-full rounded-md border border-border bg-surface px-2">
               {Object.values(EmployeeRole).map((r) => (
                 <option key={r} value={r}>{EMPLOYEE_ROLE_LABELS[r]}</option>
               ))}
@@ -208,21 +208,21 @@ export function AuditPage() {
   });
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="page-scroll flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
+      <div className="flex flex-wrap gap-3 items-center justify-between">
         <div>
-          <h2 className="text-[16px] font-semibold text-text-primary">Журнал изменений</h2>
+          <h2 className="text-[17px] font-extrabold text-text-primary">Журнал изменений</h2>
           <p className="text-[12px] text-text-secondary">История всех финансовых и административных действий</p>
         </div>
-        <select value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }} className="h-8 rounded-[6px] border border-border bg-surface px-2 text-[12px]">
+        <select value={entityType} onChange={(e) => { setEntityType(e.target.value); setPage(1); }} className="h-8 rounded-md border border-border bg-surface px-2 text-[12px]">
           <option value="">Все сущности</option>
           <option value="SHIFT">Смены</option>
           <option value="EMPLOYEE">Сотрудники</option>
         </select>
       </div>
 
-      <div className="rounded-[8px] border border-border bg-surface overflow-x-auto">
-        <table className="w-full border-collapse text-left text-[12px]">
+      <div className="rounded-lg border border-border bg-surface overflow-x-auto">
+        <table className="data-grid w-full border-collapse text-left text-[12px]">
           <thead className="border-b border-border bg-elevated/50 text-[11px] uppercase text-text-muted">
             <tr>
               <th className="px-3 py-2.5">Время</th>
@@ -301,18 +301,18 @@ export function SettingsPage() {
   const canEditRates = isAdmin || Boolean(sys?.teamLeadCanEditRates);
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-5 max-w-3xl">
+    <div className="page-scroll flex-1 overflow-y-auto p-4 md:p-6 space-y-5 max-w-3xl">
       <div>
-        <h2 className="text-[16px] font-semibold text-text-primary">Настройки и ставки</h2>
+        <h2 className="text-[17px] font-extrabold text-text-primary">Настройки и ставки</h2>
         <p className="text-[12px] text-text-secondary">
           Действующие курсы автоматически применяются ко всем новым операциям сотрудников
         </p>
       </div>
 
       {/* Financial Parameters & Rates */}
-      <section className="rounded-[8px] border border-border bg-surface p-4 space-y-4 text-[12px]">
+      <section className="rounded-lg border border-border bg-surface p-4 space-y-4 text-[12px]">
         <div className="text-[14px] font-semibold text-text-primary">Курсы и финансовые параметры</div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-text-secondary mb-1">Действующий курс закупки (RUB/USDT)</label>
             <Input value={buyRate} onChange={(e) => setBuyRate(e.target.value)} disabled={!canEditRates} />
@@ -347,11 +347,11 @@ export function SettingsPage() {
       </section>
 
       {/* Theme */}
-      <section className="rounded-[8px] border border-border bg-surface p-4 space-y-3 text-[12px]">
+      <section className="rounded-lg border border-border bg-surface p-4 space-y-3 text-[12px]">
         <div className="text-[14px] font-semibold text-text-primary">Тема оформления</div>
         <div className="flex gap-2">
           <Button size="sm" variant={theme === 'dark' ? 'primary' : 'secondary'} onClick={() => setTheme('dark')}>
-            Тёмная (Графит)
+            Тёмная (Карусель)
           </Button>
           <Button size="sm" variant={theme === 'light' ? 'primary' : 'secondary'} onClick={() => setTheme('light')}>
             Светлая
@@ -361,15 +361,15 @@ export function SettingsPage() {
 
       {/* System Settings (Admin) */}
       {isAdmin && sys && (
-        <section className="rounded-[8px] border border-border bg-surface p-4 space-y-3 text-[12px]">
+        <section className="rounded-lg border border-border bg-surface p-4 space-y-3 text-[12px]">
           <div className="text-[14px] font-semibold text-text-primary">Системные настройки</div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-text-secondary mb-1">Часовой пояс отображения</label>
               <select
                 value={sys.timezone}
                 onChange={(e) => saveSysMut.mutate({ timezone: e.target.value })}
-                className="h-[34px] w-full rounded-[6px] border border-border bg-elevated px-2 text-text-primary"
+                className="h-[34px] w-full rounded-md border border-border bg-elevated px-2 text-text-primary"
               >
                 <option value="Europe/Moscow">Europe/Moscow (UTC+3)</option>
                 <option value="UTC">UTC</option>

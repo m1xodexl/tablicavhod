@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
-import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, RotateCcw, Search, X } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Download, Eye, FileSpreadsheet, RotateCcw, Search, X } from '../shared/ui/icons';
 import {
   AdminShiftReportDetailDto,
   EmployeeDto,
@@ -121,15 +121,15 @@ export function ShiftReportsPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-      <div className="px-5 pt-4 pb-3 border-b border-border bg-surface/50 space-y-3">
+    <div className="queue-page flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div className="px-5 pt-4 pb-3 border-b border-border bg-bg space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] bg-accent/20 text-accent border border-accent/40">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-accent/20 text-accent border border-accent/40">
               <FileSpreadsheet className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-[14px] font-semibold text-text-primary">Отчёты по сменам</h2>
+              <h2 className="text-[16px] font-extrabold text-text-primary">Отчёты по сменам</h2>
               <p className="text-[11px] text-text-muted">
                 Сохранено на момент завершения смены · Часовой пояс: {timezone}
               </p>
@@ -165,7 +165,7 @@ export function ShiftReportsPage() {
             aria-label="Фильтр по сотруднику"
             value={employeeId}
             onChange={(e) => setEmployeeId(e.target.value)}
-            className="h-8 rounded-[5px] border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+            className="h-8 rounded-sm border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
           >
             <option value="">Все сотрудники</option>
             {employees.map((emp) => (
@@ -179,7 +179,7 @@ export function ShiftReportsPage() {
             aria-label="Фильтр по периоду смены"
             value={shiftPeriod}
             onChange={(e) => setShiftPeriod(e.target.value as '' | SheetShiftPeriod)}
-            className="h-8 rounded-[5px] border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+            className="h-8 rounded-sm border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
           >
             <option value="">Все периоды</option>
             <option value="MORNING">Утро</option>
@@ -191,7 +191,7 @@ export function ShiftReportsPage() {
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1 h-8 rounded-[5px] border border-border bg-surface px-2.5 text-[12px] text-text-secondary hover:bg-hover hover:text-text-primary"
+              className="inline-flex items-center gap-1 h-8 rounded-sm border border-border bg-surface px-2.5 text-[12px] text-text-secondary hover:bg-hover hover:text-text-primary"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Сбросить
@@ -206,7 +206,7 @@ export function ShiftReportsPage() {
           <div className="p-8 text-center text-[13px] text-text-muted">Загрузка отчётов по сменам...</div>
         ) : isError ? (
           <div className="p-8 max-w-md mx-auto text-center space-y-3">
-            <div className="rounded-[6px] border border-danger/40 bg-danger/10 p-4 text-[13px] text-danger">
+            <div className="rounded-md border border-danger/40 bg-danger/10 p-4 text-[13px] text-danger">
               Не удалось загрузить отчёты: {error instanceof Error ? error.message : 'Ошибка сервера'}
             </div>
             <Button size="sm" variant="secondary" onClick={() => void refetch()}>
@@ -226,7 +226,7 @@ export function ShiftReportsPage() {
             />
           </div>
         ) : (
-          <table className="w-full text-left border-collapse text-[12px]">
+          <table className="data-grid w-full text-left border-collapse text-[12px]">
             <thead className="sticky top-0 z-10 bg-surface border-b border-border text-[11px] uppercase tracking-wider text-text-muted">
               <tr>
                 <th className="py-2.5 px-3 font-medium">Сотрудник</th>
@@ -258,7 +258,7 @@ export function ShiftReportsPage() {
                   <td className="py-2.5 px-3">{formatDurationHuman(s.durationSeconds)}</td>
                   <td className="py-2.5 px-3 text-right">
                     <div>{s.sheetOrdersCount ?? 0} шт. · {formatRub(s.sheetOrdersRub ?? '0')}</div>
-                    <div className="text-[11px] text-amber-400">
+                    <div className="text-[11px] text-warning">
                       {formatUsdt(s.sheetOrdersProfitUsdt ?? '0')}
                     </div>
                   </td>
@@ -305,7 +305,7 @@ export function ShiftReportsPage() {
 
       <Dialog.Root open={Boolean(previewShiftId)} onOpenChange={(open) => { if (!open) setPreviewShiftId(null); }}>
         <Dialog.Portal>
-          <Dialog.Overlay className="report-preview-overlay fixed inset-0 z-50 bg-black/65" />
+          <Dialog.Overlay className="report-preview-overlay scrim fixed inset-0 z-50 bg-black/65" />
           <Dialog.Content
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
@@ -357,8 +357,8 @@ export function ShiftReportsPage() {
               ) : (
                 <>
                   {previewDetail.summary.incompleteOrdersCount > 0 && (
-                    <div className="flex items-start gap-2 rounded-lg border border-amber-500 bg-amber-500/10 px-3 py-2.5 text-amber-800 dark:text-amber-200">
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                    <div className="flex items-start gap-2 rounded-lg border border-warning bg-warning/10 px-3 py-2.5 text-warning">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                       <span>Расчёт неполон: у <strong>{previewDetail.summary.incompleteOrdersCount}</strong> заявок не задана площадка или коэффициент у одного из платежей. Итоговая прибыль не является окончательной.</span>
                     </div>
                   )}
@@ -371,7 +371,7 @@ export function ShiftReportsPage() {
                     </div>
                     <div className="min-w-0 border-b border-border p-3 sm:border-b-0 sm:border-r">
                       <div className="text-[11px] text-text-secondary">Прибыль</div>
-                      <div className="mt-1 break-words text-[15px] font-semibold text-amber-800 dark:text-amber-400">{formatUsdt(previewDetail.summary.totalProfitUsdt)}</div>
+                      <div className="mt-1 break-words text-[15px] font-semibold text-warning">{formatUsdt(previewDetail.summary.totalProfitUsdt)}</div>
                       <div className="mt-0.5 text-[11px] text-text-muted">Спред {previewDetail.summary.spreadPercent}%</div>
                     </div>
                     <div className="min-w-0 border-r border-border p-3">
@@ -442,14 +442,14 @@ export function ShiftReportsPage() {
                                     <span className="font-semibold text-text-primary">№{order.dailyNumber}</span>
                                     {order.externalId && <span className="break-all font-mono text-[11px] text-accent">{order.externalId}</span>}
                                     <span className="rounded border border-border bg-elevated px-1.5 py-0.5 text-[10.5px]">{order.statusName ?? '—'}</span>
-                                    {order.hasIncompleteCalculation && <span className="rounded border border-amber-500 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] text-amber-800 dark:text-amber-300">Неполный расчёт</span>}
+                                    {order.hasIncompleteCalculation && <span className="rounded border border-warning bg-warning/10 px-1.5 py-0.5 text-[10.5px] text-warning">Неполный расчёт</span>}
                                   </div>
                                   <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-text-secondary">
                                     <span>Курс: {order.rate}</span>
                                     <span>Сумма: {formatRub(order.rubAmount)}</span>
                                     <span>Оплачено: {formatRub(order.paidRub)}</span>
                                     <span>Остаток: {formatRub(order.remainingRub)}</span>
-                                    <span className="font-medium text-amber-800 dark:text-amber-400">Прибыль: {formatUsdt(order.profitUsdt)}</span>
+                                    <span className="font-medium text-warning">Прибыль: {formatUsdt(order.profitUsdt)}</span>
                                   </div>
                                 </div>
                                 {order.payments.length > 0 && (
@@ -466,7 +466,7 @@ export function ShiftReportsPage() {
                                     className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-elevated px-2.5 text-text-secondary transition-colors hover:bg-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                                   >
                                     Чеки: {order.payments.length}
-                                    {order.payments.some((payment) => payment.status === SheetPaymentStatus.LOST) && <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Потеряшка</span>}
+                                    {order.payments.some((payment) => payment.status === SheetPaymentStatus.LOST) && <span className="rounded bg-critical px-1.5 py-0.5 text-[10px] font-semibold text-white">Потеряшка</span>}
                                     <ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none', expanded && 'rotate-180')} />
                                   </button>
                                 )}
@@ -478,14 +478,14 @@ export function ShiftReportsPage() {
                                       {order.payments.map((payment, index) => {
                                         const isLost = payment.status === SheetPaymentStatus.LOST;
                                         return (
-                                          <div key={payment.id} className={cn('flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-[11px] tabular-nums', isLost ? 'border-rose-500 bg-rose-600/20 text-rose-900 dark:text-rose-100' : 'border-border bg-surface text-text-secondary')}>
+                                          <div key={payment.id} className={cn('flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-[11px] tabular-nums', isLost ? 'border-danger bg-danger/20 text-danger' : 'border-border bg-surface text-text-secondary')}>
                                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                               <span>#{index + 1}</span>
                                               <span className="font-medium text-text-primary">{formatRub(payment.rubAmount)}</span>
-                                              <span className="text-sky-700 dark:text-sky-400">{formatUsdt(payment.usdtAmount)}</span>
+                                              <span className="text-info">{formatUsdt(payment.usdtAmount)}</span>
                                               <span>{payment.merchantName && payment.coefficient !== null ? `${payment.merchantName} ×${Number(payment.coefficient)}` : 'Нет площадки (расчёт неполон)'}</span>
                                             </div>
-                                            <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-semibold', isLost ? 'bg-rose-600 text-white' : 'bg-elevated text-text-secondary')}>{isLost ? 'Потеряшка' : 'Проведён'}</span>
+                                            <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-semibold', isLost ? 'bg-critical text-white' : 'bg-elevated text-text-secondary')}>{isLost ? 'Потеряшка' : 'Проведён'}</span>
                                           </div>
                                         );
                                       })}

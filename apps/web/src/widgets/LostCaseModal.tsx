@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, X } from '../shared/ui/icons';
 import { formatRub, formatUsdt } from '@processing/shared';
 import { Button, Input } from '../shared/ui/primitives';
 
@@ -49,16 +49,16 @@ export function LostCaseModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+      className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[460px] rounded-[10px] border border-border bg-surface shadow-2xl"
+        className="w-full max-w-[460px] dialog-panel rounded-lg border border-border bg-surface shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-rose-500/40 bg-rose-500/15 text-rose-400">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-danger/40 bg-danger/15 text-danger">
               <AlertTriangle className="h-4 w-4" />
             </span>
             <div>
@@ -72,9 +72,9 @@ export function LostCaseModal({
             </div>
           </div>
           <button
-            type="button"
+            aria-label="Закрыть" type="button"
             onClick={onClose}
-            className="rounded-[4px] p-1 text-text-muted hover:bg-hover hover:text-text-primary"
+            className="rounded-sm p-1 text-text-muted hover:bg-hover hover:text-text-primary"
           >
             <X className="h-4 w-4" />
           </button>
@@ -82,7 +82,7 @@ export function LostCaseModal({
 
         <div className="p-4 space-y-3.5">
           {/* Автоматически подтянутые данные из заявки */}
-          <div className="rounded-[8px] border border-border bg-bg p-3 space-y-1.5 text-[12px]">
+          <div className="rounded-lg border border-border bg-bg p-3 space-y-1.5 text-[12px]">
             <div className="text-[10.5px] uppercase tracking-wider text-text-muted mb-1">
               Данные из заявки
             </div>
@@ -111,7 +111,7 @@ export function LostCaseModal({
               </div>
               <div className="tabular-nums">
                 <span className="text-text-muted">Сумма: </span>
-                <span className="text-rose-300 font-semibold">
+                <span className="text-danger font-semibold">
                   {formatRub(preview.rubAmount)}
                 </span>{' '}
                 <span className="text-text-muted text-[11px]">
@@ -142,7 +142,7 @@ export function LostCaseModal({
               onChange={(e) => setComment(e.target.value)}
               placeholder="Например: Ждём пруф от 7X"
               rows={2}
-              className="w-full resize-y rounded-[7px] border border-border bg-bg px-2.5 py-2 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+              className="w-full resize-y rounded-md border border-border bg-bg px-2.5 py-2 text-[12px] text-text-primary focus:border-accent focus:outline-none"
             />
           </div>
         </div>

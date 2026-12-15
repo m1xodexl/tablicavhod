@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Phone, Plus, Trash2, X } from 'lucide-react';
+import { Phone, Plus, Trash2, X } from '../shared/ui/icons';
 import {
   OrderAccountConfigDto,
   OrderBankConfigDto,
@@ -90,7 +90,7 @@ function PhoneBlock({
   });
 
   return (
-    <div className="rounded-[8px] border border-border bg-bg p-2.5 space-y-2">
+    <div className="rounded-lg border border-border bg-bg p-2.5 space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-semibold text-text-secondary flex items-center gap-1">
           <Phone className="w-3 h-3 text-accent" />
@@ -128,7 +128,7 @@ function PhoneBlock({
               bankName: b?.name === 'Другое' || b?.name === 'Другой' ? (customBank || b.name) : b?.name ?? null,
             });
           }}
-          className="h-[30px] w-full rounded-[6px] border border-border bg-surface px-2 text-[12px] text-text-primary"
+          className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
         >
           <option value="">Банк...</option>
           {banks.map((b) => (
@@ -392,10 +392,10 @@ export function SheetOrderPanel({
   const previewEffectiveUsdt = previewCoef !== null ? previewUsdtInput * previewCoef : null;
 
   return (
-    <div className="workspace-panel-enter w-[430px] max-w-full border-l border-border bg-surface flex flex-col absolute right-0 top-0 bottom-0 z-30 shadow-[-12px_0_32px_rgba(0,0,0,0.45)]">
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-elevated/40">
+    <div className="workspace-panel-enter w-[460px] max-w-full border-l border-border bg-surface flex flex-col absolute right-0 top-0 bottom-0 z-30 shadow-[-12px_0_32px_rgba(0,0,0,0.45)]">
+      <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-elevated">
         <div>
-          <div className="text-[14px] font-semibold text-text-primary flex items-center gap-2">
+          <div className="text-[16px] font-extrabold text-text-primary flex flex-wrap items-center gap-2">
             <span>Заявка №{order.dailyNumber}</span>
             {order.externalId && (
               <span className="text-[11px] font-mono text-accent bg-accent/10 px-1.5 py-0.5 rounded">
@@ -407,17 +407,17 @@ export function SheetOrderPanel({
             <span>{order.employeeName}</span>
             <span>· обновлено {formatDateTime(order.updatedAt)}</span>
             {order.handoverState === 'CLAIMED' && order.handoverFromEmployeeName && (
-              <span className="text-sky-300 bg-sky-500/15 border border-sky-500/30 rounded px-1.5 py-0.5 text-[10px]">
+              <span className="text-info bg-info/15 border border-info/30 rounded px-1.5 py-0.5 text-[10px]">
                 Принята от {order.handoverFromEmployeeName}
               </span>
             )}
             {order.handoverState === 'TRANSFERRED' && (
-              <span className="text-amber-300 bg-amber-500/15 border border-amber-500/30 rounded px-1.5 py-0.5 text-[10px]">
+              <span className="text-warning bg-warning/15 border border-warning/30 rounded px-1.5 py-0.5 text-[10px]">
                 Передана{order.handoverTargetEmployeeName ? `: ${order.handoverTargetEmployeeName}` : ''}
               </span>
             )}
             {(order.handoverState === 'OPEN' || order.handoverState === 'ASSIGNED') && (
-              <span className="text-purple-300 bg-purple-500/15 border border-purple-500/30 rounded px-1.5 py-0.5 text-[10px]">
+              <span className="text-accent bg-accent/15 border border-accent/30 rounded px-1.5 py-0.5 text-[10px]">
                 {order.handoverState === 'ASSIGNED'
                   ? `Назначена: ${order.handoverTargetEmployeeName ?? 'сотруднику'}`
                   : 'Ожидает получения'}
@@ -428,7 +428,7 @@ export function SheetOrderPanel({
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded-[6px] text-text-muted hover:text-text-primary hover:bg-hover"
+          className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-hover"
           aria-label="Закрыть панель"
         >
           <X className="w-4 h-4" />
@@ -436,12 +436,12 @@ export function SheetOrderPanel({
       </div>
 
       {/* Вкладки панели как на референсе */}
-      <div className="px-4 pt-2 border-b border-border flex items-center gap-4 bg-surface">
+      <div className="px-4 pt-3 border-b border-border flex items-center gap-4 bg-surface">
         <button
           type="button"
           onClick={() => setPanelTab('info')}
           className={cn(
-            'pb-2 text-[12px] font-medium border-b-2 transition-colors',
+            'pb-3 text-[13px] font-bold border-b-2 transition-colors',
             panelTab === 'info'
               ? 'border-accent text-text-primary'
               : 'border-transparent text-text-muted hover:text-text-primary',
@@ -453,7 +453,7 @@ export function SheetOrderPanel({
           type="button"
           onClick={() => setPanelTab('payments')}
           className={cn(
-            'pb-2 text-[12px] font-medium border-b-2 transition-colors',
+            'pb-3 text-[13px] font-bold border-b-2 transition-colors',
             panelTab === 'payments'
               ? 'border-accent text-text-primary'
               : 'border-transparent text-text-muted hover:text-text-primary',
@@ -466,14 +466,14 @@ export function SheetOrderPanel({
       {(order.comment || order.handoverComment) && (
         <div className="space-y-1.5 border-b border-border bg-bg/70 px-4 py-2.5">
           {order.comment && (
-            <div className="rounded-[7px] border border-border bg-elevated/60 px-2.5 py-2">
+            <div className="rounded-md border border-border bg-elevated/60 px-2.5 py-2">
               <div className="mb-0.5 text-[10px] font-semibold text-text-muted">Комментарий к заявке</div>
               <p className="max-h-[96px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-text-primary">{order.comment}</p>
             </div>
           )}
           {order.handoverComment && (
-            <div className="rounded-[7px] border border-purple-500/30 bg-purple-500/10 px-2.5 py-2">
-              <div className="mb-0.5 text-[10px] font-semibold text-purple-200">Комментарий при передаче</div>
+            <div className="rounded-md border border-accent/30 bg-accent/10 px-2.5 py-2">
+              <div className="mb-0.5 text-[10px] font-semibold text-accent">Комментарий при передаче</div>
               <p className="max-h-[96px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-text-primary">{order.handoverComment}</p>
             </div>
           )}
@@ -484,7 +484,7 @@ export function SheetOrderPanel({
         {panelTab === 'info' && (
           <>
         {/* Финансовая сводка */}
-        <div className="grid grid-cols-2 gap-2.5 bg-elevated/60 border border-border rounded-[8px] p-3">
+        <div className="grid grid-cols-2 gap-2.5 bg-elevated/60 border border-border rounded-lg p-3">
           <div>
             <div className="text-[11px] text-text-muted">Сумма заявки</div>
             <div className="text-[14px] font-semibold tabular-nums">{formatRub(order.rubAmount)}</div>
@@ -492,13 +492,13 @@ export function SheetOrderPanel({
           </div>
           <div>
             <div className="text-[11px] text-text-muted">Оплачено / Остаток</div>
-            <div className="text-[13px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+            <div className="text-[13px] font-medium tabular-nums text-success">
               {formatRub(order.paidRub)}
             </div>
             <div
               className={cn(
                 'text-[12px] font-semibold tabular-nums',
-                Number(order.remainingRub) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-text-muted',
+                Number(order.remainingRub) > 0 ? 'text-warning' : 'text-text-muted',
               )}
             >
               Остаток: {formatRub(order.remainingRub)}
@@ -513,7 +513,7 @@ export function SheetOrderPanel({
           </div>
           <div>
             <div className="text-[11px] text-text-muted">Личная прибыль ({order.sourceName || 'источник'})</div>
-            <div className="text-[13px] font-semibold tabular-nums text-emerald-400">
+            <div className="text-[13px] font-semibold tabular-nums text-success">
               {formatUsdt(order.personalProfitUsdt)}
             </div>
           </div>
@@ -540,7 +540,7 @@ export function SheetOrderPanel({
               <select aria-label="Аккаунт"
                 value={order.accountId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ accountId: e.target.value || null })}
-                className="h-[30px] w-full rounded-[6px] border border-border bg-bg px-2 text-[12px] text-text-primary"
+                className="h-[30px] w-full rounded-md border border-border bg-bg px-2 text-[12px] text-text-primary"
               >
                 <option value="">— Выберите —</option>
                 {accounts.map((a) => (
@@ -558,7 +558,7 @@ export function SheetOrderPanel({
               <select aria-label="Источник"
                 value={order.sourceId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ sourceId: e.target.value || null })}
-                className="h-[30px] w-full rounded-[6px] border border-border bg-bg px-2 text-[12px] text-text-primary"
+                className="h-[30px] w-full rounded-md border border-border bg-bg px-2 text-[12px] text-text-primary"
               >
                 <option value="">—</option>
                 {sources.map((s) => (
@@ -574,7 +574,7 @@ export function SheetOrderPanel({
                 value={order.statusId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ statusId: e.target.value || null })}
                 className={cn(
-                  'h-[30px] w-full rounded-[6px] border px-2 text-[12px] font-medium',
+                  'h-[30px] w-full rounded-md border px-2 text-[12px] font-medium',
                   getDictBadgeClass(order.statusColor),
                 )}
               >
@@ -659,7 +659,7 @@ export function SheetOrderPanel({
               }}
               placeholder="Заметка по заявке..."
               rows={3}
-              className="w-full resize-y rounded-[7px] border border-border bg-bg px-2.5 py-2 text-[12px] leading-5 text-text-primary focus:border-accent focus:outline-none"
+              className="w-full resize-y rounded-md border border-border bg-bg px-2.5 py-2 text-[12px] leading-5 text-text-primary focus:border-accent focus:outline-none"
             />
           </div>
         </div>
@@ -677,7 +677,7 @@ export function SheetOrderPanel({
           </div>
 
           {order.phones.length === 0 ? (
-            <div className="rounded-[8px] border border-border bg-bg p-2.5 space-y-2">
+            <div className="rounded-lg border border-border bg-bg p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-text-secondary flex items-center gap-1">
                   <Phone className="w-3 h-3 text-accent" />
@@ -723,7 +723,7 @@ export function SheetOrderPanel({
                       updateOrderMut.mutate({ bankId: nextId, bankName: b?.name ?? null });
                     }
                   }}
-                  className="h-[30px] w-full rounded-[6px] border border-border bg-surface px-2 text-[12px] text-text-primary"
+                  className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
                 >
                   <option value="">Банк...</option>
                   {banks.map((b) => (
@@ -775,7 +775,7 @@ export function SheetOrderPanel({
           )}
 
           {addingPhone && (
-            <div className="rounded-[8px] border border-accent/40 bg-accent/5 p-3 space-y-2">
+            <div className="rounded-lg border border-accent/40 bg-accent/5 p-3 space-y-2">
               <div className="text-[12px] font-medium text-text-primary">Новый реквизит</div>
               <div className="grid grid-cols-2 gap-2">
                 <Input
@@ -787,7 +787,7 @@ export function SheetOrderPanel({
                 <select
                   value={newPhoneBankId}
                   onChange={(e) => setNewPhoneBankId(e.target.value)}
-                  className="h-[30px] w-full rounded-[6px] border border-border bg-surface px-2 text-[12px]"
+                  className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px]"
                 >
                   <option value="">Банк...</option>
                   {banks.map((b) => (
@@ -844,8 +844,8 @@ export function SheetOrderPanel({
                 Передать заявку другому сотруднику
               </Button>
             ) : (
-              <div className="rounded-[8px] border border-purple-500/40 bg-purple-950/20 p-2.5 space-y-2">
-                <div className="text-[11px] font-medium text-purple-200">
+              <div className="rounded-lg border border-accent/40 bg-accent/10 p-2.5 space-y-2">
+                <div className="text-[11px] font-medium text-accent">
                   Оформление передачи заявки
                 </div>
                 <textarea
@@ -853,7 +853,7 @@ export function SheetOrderPanel({
                   onChange={(e) => setHandoverComment(e.target.value)}
                   placeholder="Комментарий к передаче (необязательно)..."
                   rows={3}
-                  className="w-full resize-y rounded-[7px] border border-purple-500/40 bg-bg px-2.5 py-2 text-[12px] leading-5 text-text-primary focus:border-purple-400 focus:outline-none"
+                  className="w-full resize-y rounded-md border border-accent/40 bg-bg px-2.5 py-2 text-[12px] leading-5 text-text-primary focus:border-accent focus:outline-none"
                 />
                 <div className="flex justify-end gap-2">
                   <Button size="sm" variant="secondary" onClick={() => setHandoverOpen(false)}>
@@ -903,28 +903,28 @@ export function SheetOrderPanel({
                 <div
                   key={p.id}
                   className={cn(
-                    'rounded-[8px] border p-2.5 space-y-2 transition-colors',
+                    'rounded-lg border p-2.5 space-y-2 transition-colors',
                     isLost
-                      ? 'border-rose-500 bg-rose-600/25 shadow-[inset_0_0_0_1px_rgba(244,63,94,0.3)]'
+                      ? 'border-danger bg-danger/25 shadow-[inset_0_0_0_1px_rgba(244,63,94,0.3)]'
                       : p.needsMerchant
-                        ? 'border-amber-500/70 bg-amber-500/10'
+                        ? 'border-warning/70 bg-warning/10'
                         : 'border-border bg-bg',
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[11px] font-semibold text-text-secondary flex items-center gap-1.5 flex-wrap">
-                      <span className={isLost ? 'text-rose-200' : undefined}>Платёж {idx + 1}</span>
+                      <span className={isLost ? 'text-danger' : undefined}>Платёж {idx + 1}</span>
                       {isLost && (
-                        <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold">
+                        <span className="px-1.5 py-0.5 rounded bg-critical text-white text-[10px] font-semibold">
                           Потеряшка
                         </span>
                       )}
                       {p.coefficient !== null ? (
-                        <span className={cn('font-normal tabular-nums', isLost ? 'text-rose-200/80' : 'text-text-muted')}>
+                        <span className={cn('font-normal tabular-nums', isLost ? 'text-danger' : 'text-text-muted')}>
                           × {Number(p.coefficient)} = {Number(p.effectiveUsdt).toFixed(2)} $
                         </span>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-medium">
+                        <span className="px-1.5 py-0.5 rounded bg-warning/20 text-warning text-[10px] font-medium">
                           Нет площадки
                         </span>
                       )}
@@ -961,9 +961,9 @@ export function SheetOrderPanel({
                         }}
                         aria-label={`Статус платежа ${idx + 1}`}
                         className={cn(
-                          'h-[24px] rounded-[6px] border px-1.5 text-[11px] font-medium focus:outline-none cursor-pointer',
+                          'h-[24px] rounded-md border px-1.5 text-[11px] font-medium focus:outline-none cursor-pointer',
                           isLost
-                            ? 'border-rose-400 bg-rose-600 text-white font-semibold'
+                            ? 'border-danger bg-critical text-white font-semibold'
                             : 'border-border bg-surface text-text-secondary',
                         )}
                       >
@@ -973,7 +973,7 @@ export function SheetOrderPanel({
                       <button
                         type="button"
                         onClick={() => deletePaymentMut.mutate(p.id)}
-                        className={cn('p-1 shrink-0', isLost ? 'text-rose-200 hover:text-white' : 'text-text-muted hover:text-danger')}
+                        className={cn('p-1 shrink-0', isLost ? 'text-danger hover:text-text-primary' : 'text-text-muted hover:text-danger')}
                         title="Удалить платёж"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -981,7 +981,7 @@ export function SheetOrderPanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="payment-fields grid grid-cols-3 gap-1.5">
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Рубли</label>
                       <input aria-label="Рубли"
@@ -993,7 +993,7 @@ export function SheetOrderPanel({
                             updatePaymentMut.mutate({ paymentId: p.id, patch: { rubAmount: val } });
                           }
                         }}
-                        className="w-full h-[28px] rounded-[6px] border border-border bg-surface px-2 text-[12px] tabular-nums"
+                        className="w-full h-[28px] rounded-md border border-border bg-surface px-2 text-[12px] tabular-nums"
                       />
                     </div>
                     <div>
@@ -1007,7 +1007,7 @@ export function SheetOrderPanel({
                             updatePaymentMut.mutate({ paymentId: p.id, patch: { usdtAmount: val, isAutoUsdt: false } });
                           }
                         }}
-                        className="w-full h-[28px] rounded-[6px] border border-border bg-surface px-2 text-[12px] tabular-nums"
+                        className="w-full h-[28px] rounded-md border border-border bg-surface px-2 text-[12px] tabular-nums"
                       />
                     </div>
                     <div>
@@ -1021,8 +1021,8 @@ export function SheetOrderPanel({
                           })
                         }
                         className={cn(
-                          'w-full h-[28px] rounded-[6px] border bg-surface px-1.5 text-[11px]',
-                          !p.merchantId ? 'border-amber-500/70 text-amber-300' : 'border-border',
+                          'w-full h-[28px] rounded-md border bg-surface px-1.5 text-[11px]',
+                          !p.merchantId ? 'border-warning/70 text-warning' : 'border-border',
                         )}
                       >
                         <option value="">— Выберите площадку —</option>
@@ -1039,7 +1039,7 @@ export function SheetOrderPanel({
                   </div>
 
                   {(p.bankName || p.requisite || p.comment) && (
-                    <div className="text-[11px] text-text-muted truncate">
+                    <div className="text-[11px] text-text-muted break-words">
                       {[p.bankName, p.requisite, p.comment].filter(Boolean).join(' · ')}
                     </div>
                   )}
@@ -1050,7 +1050,7 @@ export function SheetOrderPanel({
           )}
 
           {/* Удобная форма добавления платежа */}
-          <div className="rounded-[8px] border border-border bg-elevated/40 p-3 space-y-2">
+          <div className="rounded-lg border border-border bg-elevated p-3 space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-[12px] font-medium text-text-primary">Добавить платёж</div>
               {selectedMerchant && previewCoef !== null ? (
@@ -1062,10 +1062,10 @@ export function SheetOrderPanel({
                   )}
                 </div>
               ) : (
-                <div className="text-[11px] text-amber-400">Выберите площадку</div>
+                <div className="text-[11px] text-warning">Выберите площадку</div>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="payment-fields grid grid-cols-3 gap-2">
               <Input
                 value={payRub}
                  onChange={(e) => setPayRub(e.target.value)}
@@ -1086,7 +1086,7 @@ export function SheetOrderPanel({
               <select
                 value={payMerchantId}
                 onChange={(e) => setPayMerchantId(e.target.value)}
-                className="h-[32px] w-full rounded-[6px] border border-border bg-surface px-2 text-[12px] text-text-primary"
+                className="h-[32px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
               >
                 <option value="">— Выберите площадку —</option>
                 {merchants.map((m) => {
@@ -1103,7 +1103,7 @@ export function SheetOrderPanel({
               <select
                 value={payPhoneId}
                 onChange={(e) => setPayPhoneId(e.target.value)}
-                className="h-[30px] w-full rounded-[6px] border border-border bg-surface px-2 text-[12px] text-text-primary"
+                className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
               >
                 {order.phones.map((ph, idx) => (
                   <option key={ph.id} value={ph.id}>
@@ -1114,15 +1114,15 @@ export function SheetOrderPanel({
                 ))}
               </select>
             )}
-            <div className="flex gap-2">
+            <div className="payment-actions flex gap-2">
               <select
                 value={payStatus}
                 onChange={(e) => setPayStatus(e.target.value as SheetPaymentStatus)}
                 aria-label="Статус нового платежа"
                 className={cn(
-                  'h-[30px] rounded-[6px] border px-2 text-[11px] font-medium shrink-0 focus:outline-none',
+                  'h-[30px] rounded-md border px-2 text-[11px] font-medium shrink-0 focus:outline-none',
                   payStatus === SheetPaymentStatus.LOST
-                    ? 'border-rose-500 bg-rose-600 text-white'
+                    ? 'border-danger bg-critical text-white'
                     : 'border-border bg-surface text-text-primary',
                 )}
               >

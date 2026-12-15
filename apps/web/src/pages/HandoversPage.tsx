@@ -1,7 +1,22 @@
+import {
+  ArrowRightLeft,
+  Check,
+  Clock,
+  Download,
+  FileSpreadsheet,
+  Inbox,
+  Play,
+  Profit,
+  RotateCcw,
+  Ruble,
+  Status,
+  UserCheck,
+  Wallet,
+} from '../shared/ui/icons';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRightLeft, Check, Download, FileSpreadsheet, Play, RotateCcw, UserCheck } from 'lucide-react';
+
 import {
   EmployeeDto,
   EmployeeRole,
@@ -143,16 +158,16 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
   const items = data?.items ?? [];
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-      <div className="px-5 pt-4 pb-3 border-b border-border bg-surface/50 flex flex-wrap items-center justify-between gap-3">
+    <div className="queue-page flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div className="px-5 pt-4 pb-3 border-b border-border bg-bg flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] bg-purple-500/20 text-purple-300 border border-purple-500/40">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-accent/20 text-accent border border-accent/40">
             <ArrowRightLeft className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-[14px] font-semibold text-text-primary flex items-center gap-2">
+            <h2 className="text-[16px] font-extrabold text-text-primary flex items-center gap-2">
               Передачки
-              <span className="inline-flex items-center rounded-[4px] bg-purple-600/25 border border-purple-500/40 px-1.5 py-0.5 text-[11px] font-medium text-purple-200 tabular-nums">
+              <span className="inline-flex items-center rounded-sm bg-accent/25 border border-accent/40 px-1.5 py-0.5 text-[11px] font-medium text-accent tabular-nums">
                 {items.length}
               </span>
             </h2>
@@ -162,15 +177,15 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isAdmin && (
-            <div className="flex items-center rounded-[6px] border border-border bg-bg p-0.5 text-[12px]">
+            <div className="flex items-center rounded-md border border-border bg-bg p-0.5 text-[12px]">
               <button
                 type="button"
                 onClick={() => setTab('queue')}
                 className={cn(
-                  'rounded-[4px] px-2.5 py-1 transition-colors',
-                  tab === 'queue' ? 'bg-elevated font-medium text-text-primary' : 'text-text-muted hover:text-text-primary',
+                  'rounded-sm px-2.5 py-1 transition-colors',
+                  tab === 'queue' ? 'tab-active font-bold text-text-primary' : 'text-text-muted hover:text-text-primary',
                 )}
               >
                 Очередь ({items.length})
@@ -179,8 +194,8 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                 type="button"
                 onClick={() => setTab('report')}
                 className={cn(
-                  'rounded-[4px] px-2.5 py-1 transition-colors inline-flex items-center gap-1.5',
-                  tab === 'report' ? 'bg-elevated font-medium text-text-primary' : 'text-text-muted hover:text-text-primary',
+                  'rounded-sm px-2.5 py-1 transition-colors inline-flex items-center gap-1.5',
+                  tab === 'report' ? 'tab-active font-bold text-text-primary' : 'text-text-muted hover:text-text-primary',
                 )}
               >
                 <FileSpreadsheet className="h-3.5 w-3.5 text-accent" />
@@ -192,7 +207,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
             <button
               type="button"
               onClick={() => setStartShiftModalOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8 rounded-[5px] border border-amber-500/50 bg-amber-500/15 px-3 text-[12px] font-medium text-amber-200 hover:bg-amber-500/25"
+              className="inline-flex items-center gap-1.5 h-8 rounded-sm border border-warning/50 bg-warning/15 px-3 text-[12px] font-medium text-warning hover:bg-warning/25"
             >
               <Play className="h-3.5 w-3.5" />
               Нет активной смены — начать смену
@@ -213,40 +228,46 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
       </div>
 
       {isAdmin && tab === 'report' ? (
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div className="queue-page flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="px-5 py-3 border-b border-border bg-bg space-y-3">
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 tabular-nums">
-              <div className="rounded-[6px] border border-border bg-surface px-3 py-2">
+            <div className="metric-grid grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 tabular-nums">
+              <div className="metric">
+              <Inbox className="metric-icon text-accent" />
                 <div className="text-[10.5px] text-text-muted">Всего забранных</div>
-                <div className="text-[16px] font-semibold text-text-primary">
+                <div className="text-[17px] font-extrabold text-text-primary">
                   {reportData?.summary.totalCount ?? 0}
                 </div>
               </div>
-              <div className="rounded-[6px] border border-emerald-500/40 bg-emerald-950/20 px-3 py-2">
-                <div className="text-[10.5px] text-emerald-300/80">Зарелизились (Релиз)</div>
-                <div className="text-[16px] font-semibold text-emerald-300">
+              <div className="metric">
+              <Status className="metric-icon text-success" />
+                <div className="text-[10.5px] text-success">Зарелизились (Релиз)</div>
+                <div className="text-[16px] font-semibold text-success">
                   {reportData?.summary.releasedCount ?? 0}
                 </div>
               </div>
-              <div className="rounded-[6px] border border-amber-500/40 bg-amber-950/20 px-3 py-2">
-                <div className="text-[10.5px] text-amber-300/80">В работе (Нерелиз)</div>
-                <div className="text-[16px] font-semibold text-amber-300">
+              <div className="metric">
+              <Clock className="metric-icon text-warning" />
+                <div className="text-[10.5px] text-warning">В работе (Нерелиз)</div>
+                <div className="text-[16px] font-semibold text-warning">
                   {reportData?.summary.unreleasedCount ?? 0}
                 </div>
               </div>
-              <div className="rounded-[6px] border border-border bg-surface px-3 py-2">
+              <div className="metric">
+              <Wallet className="metric-icon text-warning" />
                 <div className="text-[10.5px] text-text-muted">Изначальный остаток</div>
                 <div className="text-[15px] font-semibold text-text-primary">
                   {formatRub(reportData?.summary.totalInitialRemainingRub ?? '0')}
                 </div>
               </div>
-              <div className="rounded-[6px] border border-border bg-surface px-3 py-2">
+              <div className="metric">
+              <Ruble className="metric-icon text-accent" />
                 <div className="text-[10.5px] text-text-muted">Текущий остаток</div>
-                <div className="text-[15px] font-semibold text-amber-300">
+                <div className="text-[15px] font-semibold text-warning">
                   {formatRub(reportData?.summary.totalCurrentRemainingRub ?? '0')}
                 </div>
               </div>
-              <div className="rounded-[6px] border border-border bg-surface px-3 py-2">
+              <div className="metric">
+              <Profit className="metric-icon text-success" />
                 <div className="text-[10.5px] text-text-muted">Прибыль (USDT)</div>
                 <div className="text-[15px] font-semibold text-accent">
                   {formatUsdt(reportData?.summary.totalProfitUsdt ?? '0')}
@@ -260,7 +281,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                   aria-label="Фильтр статуса передачек"
                   value={reportStatusFilter}
                   onChange={(e) => setReportStatusFilter(e.target.value as 'all' | 'released' | 'unreleased')}
-                  className="h-8 rounded-[5px] border border-border bg-surface px-2.5 text-text-primary"
+                  className="h-8 rounded-sm border border-border bg-surface px-2.5 text-text-primary"
                 >
                   <option value="all">Все забранные</option>
                   <option value="released">Только «Релиз»</option>
@@ -321,7 +342,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                 />
               </div>
             ) : (
-              <table className="w-full text-left border-collapse text-[12px]">
+              <table className="data-grid w-full text-left border-collapse text-[12px]">
                 <thead className="sticky top-0 z-10 bg-surface border-b border-border text-[11px] uppercase tracking-wider text-text-muted">
                   <tr>
                     <th className="py-2.5 px-3 font-medium">Заявка</th>
@@ -364,7 +385,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                               : '—'}
                           </div>
                           {o.handoverComment && (
-                            <div className="mt-1 rounded-[5px] bg-purple-500/10 px-2 py-1 text-[11px] leading-4 text-purple-200 line-clamp-3 break-words" title={o.handoverComment}>
+                            <div className="mt-1 rounded-sm bg-accent/10 px-2 py-1 text-[11px] leading-4 text-accent line-clamp-3 break-words" title={o.handoverComment}>
                               Передача: {o.handoverComment}
                             </div>
                           )}
@@ -381,8 +402,8 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                             className={cn(
                               'inline-flex rounded px-2 py-0.5 text-[11px] font-medium border',
                               isReleased
-                                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                                : 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+                                ? 'border-success/40 bg-success/15 text-success'
+                                : 'border-warning/40 bg-warning/15 text-warning',
                             )}
                           >
                             {o.statusName ?? '—'}
@@ -392,7 +413,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                         <td className="py-2.5 px-3 text-right font-medium text-text-primary">
                           {formatRub(initRem)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-medium text-amber-300">
+                        <td className="py-2.5 px-3 text-right font-medium text-warning">
                           {formatRub(o.remainingRub)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-medium text-accent">
@@ -412,7 +433,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
           <div className="p-8 text-center text-[13px] text-text-muted">Загрузка передачек...</div>
         ) : isError ? (
           <div className="p-8 max-w-md mx-auto text-center space-y-3">
-            <div className="rounded-[6px] border border-danger/40 bg-danger/10 p-4 text-[13px] text-danger">
+            <div className="rounded-md border border-danger/40 bg-danger/10 p-4 text-[13px] text-danger">
               Ошибка загрузки передачек: {error instanceof Error ? error.message : 'Ошибка сети'}
             </div>
             <Button size="sm" variant="secondary" onClick={() => void refetch()}>
@@ -443,15 +464,15 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                 <div
                   key={o.id}
                   className={cn(
-                    'rounded-[8px] border p-3.5 flex flex-wrap items-center justify-between gap-4 transition-colors',
+                    'rounded-lg border p-3.5 flex flex-wrap items-center justify-between gap-4 transition-colors',
                     isClaimed
-                      ? 'border-border bg-surface/50 opacity-75'
+                      ? 'border-border bg-bg opacity-75'
                       : isAssigned
-                        ? 'border-sky-500/40 bg-sky-950/15'
-                        : 'border-purple-500/40 bg-purple-950/15',
+                        ? 'border-info/40 bg-info/10'
+                        : 'border-accent/40 bg-accent/10',
                   )}
                 >
-                  <div className="space-y-1 min-w-[260px] flex-1">
+                  <div className="space-y-1 min-w-0 basis-[320px] grow break-words">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -470,18 +491,18 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                         </span>
                       )}
                       {isOpen && (
-                        <span className="rounded bg-purple-500/20 border border-purple-500/40 px-1.5 py-0.5 text-[10.5px] font-medium text-purple-200">
+                        <span className="rounded bg-accent/20 border border-accent/40 px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
                           Оформлена передача (доступна всем)
                         </span>
                       )}
                       {isAssigned && (
-                        <span className="rounded bg-sky-500/20 border border-sky-500/40 px-1.5 py-0.5 text-[10.5px] font-medium text-sky-200 inline-flex items-center gap-1">
+                        <span className="rounded bg-info/20 border border-info/40 px-1.5 py-0.5 text-[10.5px] font-medium text-info inline-flex items-center gap-1">
                           <UserCheck className="h-3 w-3" />
                           Назначена: {o.handoverTargetEmployeeName ?? 'сотруднику'}
                         </span>
                       )}
                       {isClaimed && (
-                        <span className="rounded bg-emerald-500/20 border border-emerald-500/40 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-200 inline-flex items-center gap-1">
+                        <span className="rounded bg-success/20 border border-success/40 px-1.5 py-0.5 text-[10.5px] font-medium text-success inline-flex items-center gap-1">
                           <Check className="h-3 w-3" />
                           Забрал: {o.employeeName}
                         </span>
@@ -506,28 +527,28 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
 
                     <div className="text-[12px] text-text-secondary flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
                       <span>Сумма: <strong className="text-text-primary">{formatRub(o.rubAmount)}</strong></span>
-                      <span>Оплачено ({o.paymentsCount} чек.): <strong className="text-emerald-300">{formatRub(o.paidRub)}</strong></span>
-                      <span>Остаток: <strong className="text-amber-300">{formatRub(o.remainingRub)}</strong></span>
+                      <span>Оплачено ({o.paymentsCount} чек.): <strong className="text-success">{formatRub(o.paidRub)}</strong></span>
+                      <span>Остаток: <strong className="text-warning">{formatRub(o.remainingRub)}</strong></span>
                       <span>Статус: {o.statusName ?? '—'}</span>
                     </div>
 
                     {o.handoverComment && (
-                      <div className="rounded-[6px] border border-purple-500/25 bg-purple-500/10 px-2.5 py-2 text-[11px] leading-5 text-purple-100 whitespace-pre-wrap break-words">
+                      <div className="rounded-md border border-accent/25 bg-accent/10 px-2.5 py-2 text-[11px] leading-5 text-accent whitespace-pre-wrap break-words">
                         <span className="font-semibold">Комментарий при передаче:</span> {o.handoverComment}
                       </div>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex max-w-full flex-wrap items-center gap-2">
                     {isManager && !isClaimed && (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex max-w-full flex-wrap items-center gap-1.5">
                         <select
                           aria-label={`Назначить заявку ${o.dailyNumber} сотруднику`}
                           value={assignTargets[o.id] ?? o.handoverTargetEmployeeId ?? ''}
                           onChange={(e) =>
                             setAssignTargets((prev) => ({ ...prev, [o.id]: e.target.value }))
                           }
-                          className="h-8 rounded-[5px] border border-border bg-surface px-2 text-[12px] text-text-primary"
+                          className="h-8 rounded-sm border border-border bg-surface px-2 text-[12px] text-text-primary"
                         >
                           <option value="">— Назначить сотруднику —</option>
                           {employees.map((emp) => (

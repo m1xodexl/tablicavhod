@@ -9,6 +9,8 @@ export default defineConfig({
       '@processing/shared': resolve(__dirname, '../../packages/shared/src/index.ts'),
     },
   },
+  // Avoid a development page reload on the first chart or workbook export.
+  optimizeDeps: { include: ['recharts', 'xlsx'] },
   server: {
     host: process.env.VITE_HOST ?? '127.0.0.1',
     port: 5173,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '../shared/ui/icons';
 import {
   OrderAccountConfigDto,
   OrderBankConfigDto,
@@ -138,7 +138,7 @@ export function DictionariesPage() {
             : [];
 
   return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+    <div className="page-scroll flex-1 overflow-y-auto p-4 md:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[18px] font-semibold text-text-primary">Справочники и проценты</h1>
@@ -147,7 +147,7 @@ export function DictionariesPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 bg-surface border border-border rounded-[8px] p-1">
+        <div className="flex flex-wrap items-center gap-1 bg-surface border border-border rounded-lg p-1">
           {[
             { id: 'merchants' as const, label: 'Площадки / мерчи' },
             { id: 'sources' as const, label: 'Источники' },
@@ -160,8 +160,8 @@ export function DictionariesPage() {
               type="button"
               onClick={() => setTab(t.id)}
               className={cn(
-                'px-3 py-1.5 rounded-[6px] text-[12px] font-medium transition-colors',
-                tab === t.id ? 'bg-accent text-white' : 'text-text-secondary hover:text-text-primary',
+                'px-3 py-1.5 rounded-md text-[12px] font-medium transition-colors',
+                tab === t.id ? 'brand-fill text-white' : 'text-text-secondary hover:text-text-primary',
               )}
             >
               {t.label}
@@ -171,7 +171,7 @@ export function DictionariesPage() {
       </div>
 
       {/* Добавление нового элемента */}
-      <div className="bg-surface border border-border rounded-[10px] p-4 flex flex-wrap items-end gap-3">
+      <div className="bg-surface border border-border rounded-lg p-4 flex flex-wrap items-end gap-3">
         <div className="w-[240px]">
           <label className="block text-[11px] text-text-muted mb-1">Название</label>
           <Input
@@ -255,7 +255,7 @@ export function DictionariesPage() {
           <select
             value={newColor}
             onChange={(e) => setNewColor(e.target.value)}
-            className="h-[34px] w-full rounded-[6px] border border-border bg-bg px-2.5 text-[13px] text-text-primary"
+            className="h-[34px] w-full rounded-md border border-border bg-bg px-2.5 text-[13px] text-text-primary"
           >
             {DICT_COLOR_OPTIONS.map((c) => (
               <option key={c.value} value={c.value}>
@@ -275,8 +275,8 @@ export function DictionariesPage() {
       </div>
 
       {/* Список элементов */}
-      <div className="bg-surface border border-border rounded-[10px] overflow-hidden">
-        <table className="w-full text-[13px]">
+      <div className="bg-surface border border-border rounded-lg overflow-x-auto">
+        <table className="data-grid w-full text-[13px]">
           <thead className="bg-elevated/60 border-b border-border text-[11px] text-text-muted">
             <tr>
               <th className="px-4 py-2.5 text-left">Название (редактируется)</th>
@@ -308,7 +308,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: 'categories', id: cat.id, body: { name: val } });
                         }
                       }}
-                      className="h-[30px] w-[220px] rounded-[6px] border border-border bg-bg px-2.5 text-[12px] font-medium"
+                      className="h-[30px] w-[220px] rounded-md border border-border bg-bg px-2.5 text-[12px] font-medium"
                     />
                   </td>
                   <td className="px-4 py-2">
@@ -324,7 +324,7 @@ export function DictionariesPage() {
                           });
                         }
                       }}
-                      className="w-[100px] h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px] tabular-nums"
+                      className="w-[100px] h-[30px] rounded-md border border-border bg-bg px-2 text-[12px] tabular-nums"
                       placeholder="Не задан"
                     />
                   </td>
@@ -334,7 +334,7 @@ export function DictionariesPage() {
                       onChange={(e) =>
                         updateMut.mutate({ kind: 'categories', id: cat.id, body: { color: e.target.value } })
                       }
-                      className="h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px]"
+                      className="h-[30px] rounded-md border border-border bg-bg px-2 text-[12px]"
                     >
                       {DICT_COLOR_OPTIONS.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -370,7 +370,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: 'merchants', id: m.id, body: { name: val } });
                         }
                       }}
-                      className="h-[30px] w-[220px] rounded-[6px] border border-border bg-bg px-2.5 text-[12px] font-medium"
+                      className="h-[30px] w-[220px] rounded-md border border-border bg-bg px-2.5 text-[12px] font-medium"
                     />
                   </td>
                   <td className="px-4 py-2">
@@ -382,7 +382,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: 'merchants', id: m.id, body: { groupName: val } });
                         }
                       }}
-                      className="w-[140px] h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px]"
+                      className="w-[140px] h-[30px] rounded-md border border-border bg-bg px-2 text-[12px]"
                       placeholder="Группа"
                     />
                   </td>
@@ -395,7 +395,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: 'merchants', id: m.id, body: { nightCoefficient: val, coefficient: val } });
                         }
                       }}
-                      className="w-[80px] h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px] tabular-nums"
+                      className="w-[80px] h-[30px] rounded-md border border-border bg-bg px-2 text-[12px] tabular-nums"
                     />
                   </td>
                   <td className="px-3 py-2">
@@ -407,7 +407,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: 'merchants', id: m.id, body: { morningCoefficient: val } });
                         }
                       }}
-                      className="w-[80px] h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px] tabular-nums"
+                      className="w-[80px] h-[30px] rounded-md border border-border bg-bg px-2 text-[12px] tabular-nums"
                     />
                   </td>
                   <td className="px-3 py-2">
@@ -419,7 +419,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: 'merchants', id: m.id, body: { eveningCoefficient: val } });
                         }
                       }}
-                      className="w-[80px] h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px] tabular-nums"
+                      className="w-[80px] h-[30px] rounded-md border border-border bg-bg px-2 text-[12px] tabular-nums"
                     />
                   </td>
                   <td className="px-4 py-2">
@@ -428,7 +428,7 @@ export function DictionariesPage() {
                       onChange={(e) =>
                         updateMut.mutate({ kind: 'merchants', id: m.id, body: { color: e.target.value } })
                       }
-                      className="h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px]"
+                      className="h-[30px] rounded-md border border-border bg-bg px-2 text-[12px]"
                     >
                       {DICT_COLOR_OPTIONS.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -465,7 +465,7 @@ export function DictionariesPage() {
                           updateMut.mutate({ kind: tab, id: item.id, body: { name: val } });
                         }
                       }}
-                      className="h-[30px] w-[220px] rounded-[6px] border border-border bg-bg px-2.5 text-[12px] font-medium"
+                      className="h-[30px] w-[220px] rounded-md border border-border bg-bg px-2.5 text-[12px] font-medium"
                     />
                   </td>
                   {tab === 'sources' && (
@@ -478,7 +478,7 @@ export function DictionariesPage() {
                             updateMut.mutate({ kind: 'sources', id: item.id, body: { personalProfitPercent: val } });
                           }
                         }}
-                        className="w-[90px] h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px] tabular-nums"
+                        className="w-[90px] h-[30px] rounded-md border border-border bg-bg px-2 text-[12px] tabular-nums"
                       />
                     </td>
                   )}
@@ -488,7 +488,7 @@ export function DictionariesPage() {
                       onChange={(e) =>
                         updateMut.mutate({ kind: tab, id: item.id, body: { color: e.target.value } })
                       }
-                      className="h-[30px] rounded-[6px] border border-border bg-bg px-2 text-[12px]"
+                      className="h-[30px] rounded-md border border-border bg-bg px-2 text-[12px]"
                     >
                       {DICT_COLOR_OPTIONS.map((c) => (
                         <option key={c.value} value={c.value}>

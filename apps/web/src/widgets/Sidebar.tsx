@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
+  Menu,
   Moon,
   ScrollText,
   Settings,
@@ -17,11 +18,16 @@ import {
   Table2,
   Tags,
   Users,
-} from 'lucide-react';
-import { EMPLOYEE_ROLE_LABELS, EmployeeRole, LostPaymentsResponseDto, ShiftDto } from '@processing/shared';
+} from '../shared/ui/icons';
+import {
+  EMPLOYEE_ROLE_LABELS,
+  EmployeeRole,
+  LostPaymentsResponseDto,
+  ShiftDto,
+} from '@processing/shared';
 import { ApiError, api } from '../shared/api/client';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
-import { cn } from '../shared/ui/primitives';
+import { Brand, cn } from '../shared/ui/primitives';
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -31,7 +37,10 @@ export function Sidebar() {
   const [mobileExpanded, setMobileExpanded] = useState(false);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 767px)');
-    const update = () => { setIsNarrow(media.matches); setMobileExpanded(false); };
+    const update = () => {
+      setIsNarrow(media.matches);
+      setMobileExpanded(false);
+    };
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
@@ -57,9 +66,7 @@ export function Sidebar() {
     queryKey: ['shifts', 'post-shift-deadline'],
     queryFn: () => api.get<{ autoLogoutAt: string | null }>('/shifts/post-shift-deadline'),
     enabled:
-      Boolean(sessionToken) &&
-      employeeRole === EmployeeRole.EMPLOYEE &&
-      !currentShiftData?.id,
+      Boolean(sessionToken) && employeeRole === EmployeeRole.EMPLOYEE && !currentShiftData?.id,
   });
 
   useEffect(() => {
@@ -69,16 +76,19 @@ export function Sidebar() {
     }
     const delayMs = Math.max(0, new Date(iso).getTime() - Date.now());
     const timer = window.setTimeout(() => {
-      void api.post('/employees/logout').catch(() => undefined).finally(() => {
-        queryClient.clear();
-        setSession(null, null, null, null);
-        pushToast({
-          title: 'Автоматический выход',
-          description: 'Смена завершена более 30 минут назад',
-          variant: 'default',
+      void api
+        .post('/employees/logout')
+        .catch(() => undefined)
+        .finally(() => {
+          queryClient.clear();
+          setSession(null, null, null, null);
+          pushToast({
+            title: 'Автоматический выход',
+            description: 'Смена завершена более 30 минут назад',
+            variant: 'default',
+          });
+          navigate('/select-employee');
         });
-        navigate('/select-employee');
-      });
     }, delayMs);
     return () => window.clearTimeout(timer);
   }, [
@@ -131,7 +141,13 @@ export function Sidebar() {
             items: [
               { to: '/', label: 'Таблица смены', icon: Table2 },
               { to: '/handovers', label: 'Передачки', icon: ArrowRightLeft, badge: handoversCount },
-              { to: '/lost-payments', label: 'Потеряшки', icon: AlertTriangle, badge: lostCount, accentRed: true },
+              {
+                to: '/lost-payments',
+                label: 'Потеряшки',
+                icon: AlertTriangle,
+                badge: lostCount,
+                accentRed: true,
+              },
             ],
           },
         ]
@@ -143,8 +159,19 @@ export function Sidebar() {
                 { to: '/', label: 'Обзор', icon: LayoutDashboard },
                 { to: '/sheet', label: 'Таблица заявок', icon: Table2 },
                 { to: '/team-sheet', label: 'Заявки сотрудников', icon: Users },
-                { to: '/handovers', label: 'Передачки', icon: ArrowRightLeft, badge: handoversCount },
-                { to: '/lost-payments', label: 'Потеряшки', icon: AlertTriangle, badge: lostCount, accentRed: true },
+                {
+                  to: '/handovers',
+                  label: 'Передачки',
+                  icon: ArrowRightLeft,
+                  badge: handoversCount,
+                },
+                {
+                  to: '/lost-payments',
+                  label: 'Потеряшки',
+                  icon: AlertTriangle,
+                  badge: lostCount,
+                  accentRed: true,
+                },
                 { to: '/employees', label: 'Сотрудники', icon: Users },
               ],
             },
@@ -163,15 +190,24 @@ export function Sidebar() {
               items: [
                 { to: '/', label: 'Обзор', icon: LayoutDashboard },
                 { to: '/sheet', label: 'Таблица заявок', icon: Table2 },
-                { to: '/handovers', label: 'Передачки', icon: ArrowRightLeft, badge: handoversCount },
-                { to: '/lost-payments', label: 'Потеряшки', icon: AlertTriangle, badge: lostCount, accentRed: true },
+                {
+                  to: '/handovers',
+                  label: 'Передачки',
+                  icon: ArrowRightLeft,
+                  badge: handoversCount,
+                },
+                {
+                  to: '/lost-payments',
+                  label: 'Потеряшки',
+                  icon: AlertTriangle,
+                  badge: lostCount,
+                  accentRed: true,
+                },
               ],
             },
             {
               label: 'Справочники',
-              items: [
-                { to: '/dictionaries', label: 'Справочники и %', icon: Tags },
-              ],
+              items: [{ to: '/dictionaries', label: 'Справочники и %', icon: Tags }],
             },
             {
               label: 'Аналитика',
@@ -190,139 +226,189 @@ export function Sidebar() {
             },
           ];
 
+  useEffect(() => {
+    if (!mobileExpanded) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileExpanded(false);
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [mobileExpanded]);
+
+  if (isNarrow && !mobileExpanded) {
+    return (
+      <button
+        type="button"
+        className="menu-trigger"
+        aria-expanded={false}
+        aria-label="Развернуть панель"
+        onClick={() => setMobileExpanded(true)}
+      >
+        <span className="brand-mark">
+          <Menu className="h-4 w-4" />
+        </span>
+      </button>
+    );
+  }
+
   return (
-    <aside
-      style={{ width: collapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)' }}
-      className="shrink-0 bg-sidebar border-r border-border flex flex-col justify-between transition-[width] duration-150 select-none"
-    >
-      <div className="flex flex-col min-h-0">
-        <div className="h-[48px] px-3 flex items-center justify-between border-b border-border">
-          {!collapsed && (
-            <span className="text-[13px] font-semibold tracking-tight text-text-primary truncate">
-              Таблица Входа
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => isNarrow ? setMobileExpanded(!mobileExpanded) : setCollapsed(!collapsed)}
-            title={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
-            aria-label={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
-            className="rounded-[4px] p-1 text-text-muted hover:bg-hover hover:text-text-primary"
-          >
-            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-          </button>
-        </div>
+    <>
+      {isNarrow && (
+        <button
+          className="scrim fixed inset-0 z-40"
+          aria-label="Закрыть меню"
+          onClick={() => setMobileExpanded(false)}
+        />
+      )}
+      <aside
+        style={{ width: collapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)' }}
+        className="navigation shrink-0 bg-sidebar border-r border-border flex flex-col justify-between transition-[width] duration-150 select-none"
+      >
+        <div className="flex flex-col min-h-0">
+          <div className="nav-head shrink-0 px-3 flex items-center justify-between border-b border-border">
+            {!collapsed && <Brand />}
+            <button
+              type="button"
+              onClick={() =>
+                isNarrow ? setMobileExpanded(!mobileExpanded) : setCollapsed(!collapsed)
+              }
+              aria-expanded={!collapsed}
+              title={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
+              aria-label={collapsed ? 'Развернуть панель' : 'Свернуть панель'}
+              className="nav-collapse rounded-sm p-1 text-text-muted hover:bg-hover hover:text-text-primary"
+            >
+              {collapsed ? (
+                <ChevronRight className="h-4 w-4" />
+              ) : (
+                <ChevronLeft className="h-4 w-4" />
+              )}
+            </button>
+          </div>
 
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-4">
-          {navGroups.map((group) => (
-            <div key={group.label}>
-              {!collapsed && (
-                <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-text-muted">
-                  {group.label}
+          <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-4">
+            {navGroups.map((group) => (
+              <div key={group.label}>
+                {!collapsed && (
+                  <div className="px-2 pb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-text-muted">
+                    {group.label}
+                  </div>
+                )}
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        onClick={() => {
+                          if (isNarrow) setMobileExpanded(false);
+                        }}
+                        end={item.to === '/'}
+                        aria-label={item.label}
+                        title={collapsed ? item.label : undefined}
+                        className={({ isActive }) =>
+                          cn(
+                            'nav-item flex items-center gap-3 rounded-md border px-2.5 text-[13px] transition-colors',
+                            isActive
+                              ? 'nav-current text-text-primary font-bold'
+                              : 'border-transparent text-text-secondary hover:bg-hover hover:text-text-primary',
+                          )
+                        }
+                      >
+                        <Icon className={cn('h-4 w-4 shrink-0', item.accentRed && 'text-danger')} />
+                        {!collapsed && (
+                          <span
+                            className={cn(
+                              'truncate flex-1',
+                              item.accentRed && 'text-danger font-semibold',
+                            )}
+                          >
+                            {item.label}
+                          </span>
+                        )}
+                        {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
+                          <span className="ml-auto inline-flex items-center justify-center rounded-full bg-critical px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+                            {item.badge}
+                          </span>
+                        )}
+                      </NavLink>
+                    );
+                  })}
                 </div>
-              )}
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      onClick={() => { if (isNarrow) setMobileExpanded(false); }}
-                      end={item.to === '/'}
-                      title={collapsed ? item.label : undefined}
-                      className={({ isActive }) =>
-                        cn(
-                          'flex items-center gap-2.5 rounded-[6px] border-l-2 px-2 py-2 text-[13px] transition-colors',
-                          isActive
-                            ? 'border-accent bg-accent/10 text-text-primary font-medium'
-                            : 'border-transparent text-text-secondary hover:bg-hover hover:text-text-primary',
-                        )
-                      }
-                    >
-                      <Icon className={cn('h-4 w-4 shrink-0', item.accentRed && 'text-rose-400')} />
-                      {!collapsed && (
-                        <span className={cn('truncate flex-1', item.accentRed && 'text-rose-300 font-medium')}>
-                          {item.label}
-                        </span>
-                      )}
-                      {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
-                        <span className="ml-auto inline-flex items-center justify-center rounded-full bg-rose-600/80 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
-                          {item.badge}
-                        </span>
-                      )}
-                    </NavLink>
-                  );
-                })}
               </div>
-            </div>
-          ))}
-        </nav>
-      </div>
+            ))}
+          </nav>
+        </div>
 
-      <div className="border-t border-border p-2.5 space-y-2">
-        <div className={cn('flex items-center gap-2.5', collapsed && 'justify-center')}>
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-elevated border border-border text-[12px] font-semibold text-text-primary">
-            {initials}
+        <div className="shrink-0 border-t border-border p-3 space-y-2">
+          <div className={cn('flex items-center gap-2.5', collapsed && 'justify-center')}>
+            <div className="avatar">{initials}</div>
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <div className="text-[12px] font-medium text-text-primary truncate">
+                  {employeeName}
+                </div>
+                <div className="text-[11px] text-text-muted truncate">
+                  {EMPLOYEE_ROLE_LABELS[employeeRole]}
+                </div>
+              </div>
+            )}
           </div>
+
           {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <div className="text-[12px] font-medium text-text-primary truncate">
-                {employeeName}
-              </div>
-              <div className="text-[11px] text-text-muted truncate">
-                {EMPLOYEE_ROLE_LABELS[employeeRole]}
-              </div>
+            <div className="flex items-center justify-between gap-1 pt-1">
+              <button
+                type="button"
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                className="flex items-center gap-1.5 rounded-sm px-2 py-1 text-[11px] text-text-secondary hover:bg-hover hover:text-text-primary"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5" />
+                )}
+                <span>{theme === 'dark' ? 'Светлая' : 'Тёмная'}</span>
+              </button>
+              <button
+                type="button"
+                title={hasActiveShiftBlock ? 'Сначала завершите текущую смену' : 'Выйти из профиля'}
+                onClick={async () => {
+                  try {
+                    await api.post('/employees/logout');
+                    queryClient.clear();
+                    setSession(null, null, null, null);
+                    navigate('/select-employee');
+                  } catch (err) {
+                    if (err instanceof ApiError && err.status !== 401) {
+                      pushToast({
+                        title:
+                          hasActiveShiftBlock && err.status === 409
+                            ? 'Выход недоступен'
+                            : 'Не удалось выйти',
+                        description: err.message,
+                        variant: 'danger',
+                      });
+                      return;
+                    }
+                    queryClient.clear();
+                    setSession(null, null, null, null);
+                    navigate('/select-employee');
+                  }
+                }}
+                className={cn(
+                  'flex items-center gap-1 rounded-sm px-2 py-1 text-[11px] transition-colors',
+                  hasActiveShiftBlock
+                    ? 'text-text-muted opacity-60 cursor-not-allowed'
+                    : 'text-text-secondary hover:bg-hover hover:text-danger',
+                )}
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Выход</span>
+              </button>
             </div>
           )}
         </div>
-
-        {!collapsed && (
-          <div className="flex items-center justify-between gap-1 pt-1">
-            <button
-              type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="flex items-center gap-1.5 rounded-[4px] px-2 py-1 text-[11px] text-text-secondary hover:bg-hover hover:text-text-primary"
-            >
-              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-              <span>{theme === 'dark' ? 'Светлая' : 'Тёмная'}</span>
-            </button>
-            <button
-              type="button"
-              title={hasActiveShiftBlock ? 'Сначала завершите текущую смену' : 'Выйти из профиля'}
-              onClick={async () => {
-                try {
-                  await api.post('/employees/logout');
-                  queryClient.clear();
-                  setSession(null, null, null, null);
-                  navigate('/select-employee');
-                } catch (err) {
-                  if (err instanceof ApiError && err.status !== 401) {
-                    pushToast({
-                      title: hasActiveShiftBlock && err.status === 409 ? 'Выход недоступен' : 'Не удалось выйти',
-                      description: err.message,
-                      variant: 'danger',
-                    });
-                    return;
-                  }
-                  queryClient.clear();
-                  setSession(null, null, null, null);
-                  navigate('/select-employee');
-                }
-              }}
-              className={cn(
-                'flex items-center gap-1 rounded-[4px] px-2 py-1 text-[11px] transition-colors',
-                hasActiveShiftBlock
-                  ? 'text-text-muted opacity-60 cursor-not-allowed'
-                  : 'text-text-secondary hover:bg-hover hover:text-danger',
-              )}
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Выход</span>
-            </button>
-          </div>
-        )}
-      </div>
-    </aside>
+      </aside>
+    </>
   );
 }

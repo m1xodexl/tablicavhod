@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { Search } from '../shared/ui/icons';
 import { EmployeeRole } from '@processing/shared';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
 import { Input, Modal } from '../shared/ui/primitives';
@@ -50,12 +50,12 @@ export function CommandPalette() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти раздел..." className="pl-9" autoFocus />
         </div>
-        <div className="max-h-[320px] overflow-y-auto rounded-[6px] border border-border p-1.5">
+        <div className="max-h-[320px] overflow-y-auto rounded-md border border-border p-1.5">
           {filteredRoutes.length === 0 ? (
             <div className="px-2.5 py-3 text-[12px] text-text-muted">Разделы не найдены</div>
           ) : filteredRoutes.map((route) => (
             <button key={route.path} type="button" onClick={() => { setOpen(false); navigate(route.path); }}
-              className="w-full rounded-[4px] px-2.5 py-2 text-left text-[13px] text-text-primary hover:bg-hover">
+              className="w-full rounded-sm px-2.5 py-2 text-left text-[13px] text-text-primary hover:bg-hover">
               {route.label}
             </button>
           ))}

@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Check, Copy, X } from 'lucide-react';
+import { Check, Copy, Inbox, Rotate, X } from './icons';
 import { useWorkspaceStore } from '../store/workspaceStore';
+
+export function Brand() {
+  return (
+    <span className="brand">
+      <span className="brand-mark">
+        <Rotate className="h-[55%] w-[55%]" />
+      </span>
+      Таблица Входа
+    </span>
+  );
+}
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ');
@@ -15,14 +26,15 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ variant = 'secondary', size = 'md', className, children, ...props }, ref) => {
     const base =
-      'inline-flex items-center justify-center gap-1.5 font-medium rounded-[6px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45 disabled:pointer-events-none select-none whitespace-nowrap';
-    const sizes = size === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-[34px] px-3 text-[13px]';
+      'inline-flex items-center justify-center gap-1.5 ui-button font-bold rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:pointer-events-none select-none whitespace-nowrap';
+    const sizes = size === 'sm' ? 'h-8 px-3 text-[12px]' : 'h-9 px-4 text-[13px]';
     const variants: Record<NonNullable<ButtonProps['variant']>, string> = {
-      primary: 'bg-accent text-white hover:opacity-90',
-      secondary: 'bg-elevated text-text-primary border border-border hover:bg-hover',
+      primary: 'brand-fill text-white',
+      secondary: 'bg-accent/10 text-accent border border-border hover:bg-hover',
       ghost: 'text-text-secondary hover:text-text-primary hover:bg-hover',
       danger: 'bg-[var(--danger-muted)] text-danger border border-danger/30 hover:bg-danger/20',
-      success: 'bg-[var(--success-muted)] text-success border border-success/30 hover:bg-success/20',
+      success:
+        'bg-[var(--success-muted)] text-success border border-success/30 hover:bg-success/20',
     };
     return (
       <button ref={ref} className={cn(base, sizes, variants[variant], className)} {...props}>
@@ -40,7 +52,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      'h-[34px] w-full rounded-[6px] border border-border bg-surface px-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none',
+      'h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[13px] text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none',
       className,
     )}
     {...props}
@@ -66,7 +78,7 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
       onClick={handleCopy}
       title={`Скопировать: ${value}`}
       aria-label={`Скопировать ${value}`}
-      className="inline-flex items-center gap-1 rounded-[4px] px-1 py-0.5 text-text-muted hover:bg-hover hover:text-text-primary transition-colors"
+      className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-text-muted hover:bg-hover hover:text-text-primary transition-colors"
     >
       {label && <span className="text-[12px] text-text-secondary">{label}</span>}
       {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
@@ -92,14 +104,14 @@ export function Modal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
+        <Dialog.Overlay className="scrim fixed inset-0 z-50 bg-black/60" />
         <Dialog.Content
           className={cn(
-            'fixed left-1/2 top-1/2 z-50 w-[94vw] -translate-x-1/2 -translate-y-1/2 rounded-[8px] border border-border bg-surface p-5 shadow-xl focus:outline-none',
+            'dialog-panel fixed left-1/2 top-1/2 z-50 w-[94vw] -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-surface p-5 shadow-xl focus:outline-none',
             maxWidth,
           )}
         >
-          <div className="flex items-start justify-between gap-4 border-b border-border pb-3">
+          <div className="-mx-5 -mt-5 flex items-start justify-between gap-4 border-b border-border bg-elevated px-5 py-4">
             <div>
               <Dialog.Title className="text-[15px] font-semibold text-text-primary">
                 {title}
@@ -113,7 +125,7 @@ export function Modal({
             <Dialog.Close asChild>
               <button
                 aria-label="Закрыть"
-                className="rounded-[4px] p-1 text-text-muted hover:bg-hover hover:text-text-primary"
+                className="rounded-sm p-1 text-text-muted hover:bg-hover hover:text-text-primary"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -137,8 +149,11 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-      <div className="text-[14px] font-medium text-text-primary">{title}</div>
-      {description && <div className="mt-1 max-w-md text-[12px] text-text-muted">{description}</div>}
+      <Inbox className="mb-3 h-7 w-7 text-accent" />
+      <div className="text-[14px] font-bold text-text-primary">{title}</div>
+      {description && (
+        <div className="mt-1 max-w-md text-[12px] text-text-muted">{description}</div>
+      )}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -150,19 +165,22 @@ export function ToastContainer() {
   if (toasts.length === 0) return null;
 
   const borderMap = {
-    default: 'border-border border-l-4 border-l-accent',
-    success: 'border-success/50 border-l-4 border-l-success',
-    warning: 'border-warning/50 border-l-4 border-l-warning',
-    danger: 'border-danger/60 border-l-4 border-l-danger',
+    default: 'border-accent/50',
+    success: 'border-success/50',
+    warning: 'border-warning/50',
+    danger: 'border-danger/60',
   };
 
   return (
-    <div className="fixed top-14 right-4 z-[60] flex flex-col gap-2 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none">
+    <div
+      role="status"
+      className="toast-stack fixed top-16 right-4 z-[60] flex flex-col gap-2 w-[360px] max-w-[calc(100vw-2rem)] pointer-events-none"
+    >
       {toasts.map((t) => (
         <div
           key={t.id}
           className={cn(
-            'pointer-events-auto flex items-start justify-between gap-2.5 rounded-[6px] border bg-elevated px-3.5 py-2.5 shadow-xl',
+            'pointer-events-auto flex items-start justify-between gap-2.5 rounded-md border bg-elevated px-3.5 py-2.5 shadow-xl',
             borderMap[t.variant],
           )}
         >
@@ -177,7 +195,7 @@ export function ToastContainer() {
           <button
             onClick={() => dismissToast(t.id)}
             aria-label="Закрыть уведомление"
-            className="shrink-0 rounded-[4px] p-0.5 text-text-muted hover:bg-hover hover:text-text-primary"
+            className="shrink-0 rounded-sm p-0.5 text-text-muted hover:bg-hover hover:text-text-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>

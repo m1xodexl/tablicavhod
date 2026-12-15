@@ -1,3 +1,4 @@
+import { AlertTriangle, Coins, Receipt, Status, Profit, Percent, Ruble } from '../shared/ui/icons';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -128,10 +129,10 @@ export function OverviewPage() {
   const lostSummary = lostData?.summary;
 
   return (
-    <div className="flex-1 overflow-y-auto p-5 space-y-4">
+    <div className="page-scroll flex-1 overflow-y-auto p-4 md:p-5 space-y-4">
       {/* Global Filters */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <div className="flex flex-wrap items-center gap-1 rounded-[6px] border border-border bg-surface p-0.5 text-[12px]">
+        <div className="flex flex-wrap items-center gap-1 rounded-md border border-border bg-surface p-0.5 text-[12px]">
           {[
             { id: 'today', label: 'Сегодня' },
             { id: 'yesterday', label: 'Вчера' },
@@ -146,9 +147,9 @@ export function OverviewPage() {
               type="button"
               onClick={() => setPeriod(p.id as typeof period)}
               className={cn(
-                'rounded-[4px] px-2.5 py-1 transition-colors',
+                'rounded-sm px-2.5 py-1 transition-colors',
                 period === p.id
-                  ? 'bg-elevated font-medium text-text-primary'
+                  ? 'tab-active font-bold text-text-primary'
                   : 'text-text-muted hover:text-text-primary',
               )}
             >
@@ -157,7 +158,7 @@ export function OverviewPage() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <div className="overview-filters flex flex-wrap items-center gap-2 text-[12px]">
           {period === 'custom' && (
             <>
               <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-36 h-8 text-[12px]" />
@@ -168,7 +169,7 @@ export function OverviewPage() {
             <select
               value={employeeId}
               onChange={(e) => setEmployeeId(e.target.value)}
-              className="h-8 rounded-[6px] border border-border bg-surface px-2 text-text-primary"
+              className="h-8 rounded-md border border-border bg-surface px-2 text-text-primary"
             >
               <option value="">Все сотрудники</option>
               {employees.map((e) => (
@@ -179,7 +180,7 @@ export function OverviewPage() {
           <select
             value={merchantId}
             onChange={(e) => setMerchantId(e.target.value)}
-            className="h-8 rounded-[6px] border border-border bg-surface px-2 text-text-primary"
+            className="h-8 rounded-md border border-border bg-surface px-2 text-text-primary"
           >
             <option value="">Все площадки / мерчи</option>
             {merchants.map((m) => (
@@ -191,7 +192,7 @@ export function OverviewPage() {
           <select
             value={statusId}
             onChange={(e) => setStatusId(e.target.value)}
-            className="h-8 rounded-[6px] border border-border bg-surface px-2 text-text-primary"
+            className="h-8 rounded-md border border-border bg-surface px-2 text-text-primary"
           >
             <option value="">Все статусы</option>
             {statuses.map((st) => (
@@ -203,7 +204,7 @@ export function OverviewPage() {
           <select
             value={sourceId}
             onChange={(e) => setSourceId(e.target.value)}
-            className="h-8 rounded-[6px] border border-border bg-surface px-2 text-text-primary"
+            className="h-8 rounded-md border border-border bg-surface px-2 text-text-primary"
           >
             <option value="">Все источники</option>
             {sources.map((src) => (
@@ -215,7 +216,7 @@ export function OverviewPage() {
           <select
             value={shiftPeriod}
             onChange={(e) => setShiftPeriod(e.target.value)}
-            className="h-8 rounded-[6px] border border-border bg-surface px-2 text-text-primary"
+            className="h-8 rounded-md border border-border bg-surface px-2 text-text-primary"
           >
             <option value="">Все смены</option>
             {Object.values(SheetShiftPeriod).map((sp) => (
@@ -234,7 +235,7 @@ export function OverviewPage() {
                 setSourceId('');
                 setShiftPeriod('');
               }}
-              className="h-8 rounded-[6px] border border-border bg-elevated px-2.5 text-[11px] text-text-secondary hover:text-text-primary transition-colors"
+              className="h-8 rounded-md border border-border bg-elevated px-2.5 text-[11px] text-text-secondary hover:text-text-primary transition-colors"
             >
               Сбросить
             </button>
@@ -242,28 +243,14 @@ export function OverviewPage() {
         </div>
       </div>
 
-      {canFilterEmployees && (
-        <div
-          onClick={() => navigate('/lost-payments')}
-          className="cursor-pointer rounded-[8px] border border-rose-500/50 bg-rose-950/25 hover:bg-rose-950/35 transition-colors px-4 py-3 flex flex-wrap items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center rounded-[4px] border border-rose-500/60 bg-rose-600/35 px-2 py-0.5 text-[11px] font-semibold text-rose-200">
-              Потеряшка
-            </span>
-            <div>
-              <div className="text-[13px] font-semibold text-rose-200">
-                Потеряшки по всем сотрудникам: {lostSummary?.totalCount ?? 0}
-              </div>
-              <div className="text-[12px] text-rose-300/80 tabular-nums">
-                Сумма: {formatUsdt(lostSummary?.totalUsdt ?? '0.0000')}
-              </div>
-            </div>
-          </div>
-          <span className="rounded-[5px] border border-rose-500/50 bg-rose-600/25 px-3 py-1.5 text-[12px] font-medium text-rose-200">
-            Открыть раздел «Потеряшки» →
-          </span>
-        </div>
+      {canFilterEmployees && (lostSummary?.totalCount ?? 0) > 0 && (
+        <button type="button" onClick={() => navigate('/lost-payments')}
+          className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-[13px] font-bold text-danger hover:bg-danger/20">
+          <AlertTriangle className="h-4 w-4" />
+          Потеряшки по всем сотрудникам · {lostSummary?.totalCount}
+          <span className="tabular-nums">{formatUsdt(lostSummary?.totalUsdt ?? '0')}</span>
+          <span className="ml-auto">Открыть раздел →</span>
+        </button>
       )}
 
       {isLoading || !s || !op ? (
@@ -271,13 +258,15 @@ export function OverviewPage() {
       ) : (
         <>
           {/* Compact Financial KPI Strip */}
-          <div className="rounded-[8px] border border-border bg-surface grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-border tabular-nums">
-            <div className="p-3">
+          <div className="metric-grid grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 tabular-nums">
+            <div className="metric">
+              <Coins className="metric-icon text-accent" />
               <div className="text-[11px] uppercase text-text-muted">Оборот USDT</div>
               <div className="mt-0.5 text-[15px] font-semibold text-text-primary">{formatUsdt(s.totalUsdt)}</div>
               <div className="text-[11px] text-text-muted">{formatRub(s.totalRub)}</div>
             </div>
-            <div className="p-3">
+            <div className="metric">
+              <Receipt className="metric-icon text-info" />
               <div className="text-[11px] uppercase text-text-muted">Заявок / Чеков</div>
               <div className="mt-0.5 text-[15px] font-semibold text-text-primary">
                 {op.ordersCount} / {op.paymentsCount}
@@ -286,29 +275,33 @@ export function OverviewPage() {
                 Ср. чек {formatUsdt(s.operationsCount ? Number(s.totalUsdt) / s.operationsCount : 0)}
               </div>
             </div>
-            <div className="p-3">
+            <div className="metric">
+              <Status className="metric-icon text-success" />
               <div className="text-[11px] uppercase text-text-muted">Релиз / Нерелиз</div>
               <div className="mt-0.5 text-[15px] font-semibold text-text-primary">
                 <span className="text-success">{op.releasedCount}</span>
                 <span className="text-text-muted"> / </span>
-                <span className="text-amber-300">{op.unreleasedCount}</span>
+                <span className="text-warning">{op.unreleasedCount}</span>
               </div>
               <div className="text-[11px] text-text-muted">Передача: {op.handoverCount}</div>
             </div>
-            <div className="p-3">
+            <div className="metric">
+              <Profit className="metric-icon text-success" />
               <div className="text-[11px] uppercase text-text-muted">Чистая прибыль</div>
               <div className={cn('mt-0.5 text-[15px] font-semibold', Number(s.totalNetProfitUsdt) >= 0 ? 'text-success' : 'text-danger')}>
                 {formatUsdt(s.totalNetProfitUsdt, true)}
               </div>
               <div className="text-[11px] text-text-muted">{formatRub(s.totalNetProfitRub)}</div>
             </div>
-            <div className="p-3">
+            <div className="metric">
+              <Percent className="metric-icon text-magenta" />
               <div className="text-[11px] uppercase text-text-muted">Ср. спред</div>
               <div className="mt-0.5 text-[15px] font-semibold text-text-primary">
                 {Number(s.weightedSpreadPercent).toFixed(2)}%
               </div>
             </div>
-            <div className="p-3">
+            <div className="metric">
+              <Ruble className="metric-icon text-accent" />
               <div className="text-[11px] uppercase text-text-muted">Ср. курс</div>
               <div className="mt-0.5 text-[15px] font-semibold text-text-primary">
                 {formatRate(s.weightedBuyRate)}
@@ -318,48 +311,48 @@ export function OverviewPage() {
           </div>
 
           {/* Operational Strip */}
-          <div className="rounded-[6px] border border-border bg-surface px-4 py-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-[12px] tabular-nums">
+          <div className="rounded-md border border-border bg-surface px-4 py-2 flex flex-wrap items-center gap-x-6 gap-y-1 text-[12px] tabular-nums">
             <span>В смене: <strong>{op.activeShiftsCount}</strong></span>
             <span>Заявок: <strong>{op.ordersCount}</strong></span>
             <span>Релиз: <strong className="text-success">{op.releasedCount}</strong></span>
-            <span>Нерелиз: <strong className="text-amber-300">{op.unreleasedCount}</strong></span>
-            <span>Передача: <strong className="text-purple-300">{op.handoverCount}</strong></span>
+            <span>Нерелиз: <strong className="text-warning">{op.unreleasedCount}</strong></span>
+            <span>Передача: <strong className="text-accent">{op.handoverCount}</strong></span>
             <span>Чеков: <strong>{op.paymentsCount}</strong></span>
             <span>Потеряшек: <strong className={op.lostPaymentsCount > 0 ? 'text-danger' : 'text-text-muted'}>{op.lostPaymentsCount}</strong></span>
           </div>
 
           {/* Charts */}
           {data.daily.length === 0 ? (
-            <div className="rounded-[8px] border border-border bg-surface">
+            <div className="rounded-lg border border-border bg-surface">
               <EmptyState title="Нет заявок за выбранный период" />
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="rounded-[8px] border border-border bg-surface p-4">
-                <div className="text-[13px] font-semibold text-text-primary mb-3">Оборот USDT по дням</div>
+              <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface p-4">
+                <div className="chart-heading font-extrabold text-text-primary mb-3">Оборот USDT по дням</div>
                 <div className="h-[220px]">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <BarChart data={data.daily}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                       <XAxis dataKey="date" tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
                       <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
                       <Tooltip contentStyle={{ backgroundColor: 'var(--elevated)', borderColor: 'var(--border)', fontSize: '12px' }} />
-                      <Bar dataKey="usdt" name="Оборот USDT" fill="var(--accent)" radius={[3, 3, 0, 0]} />
+                      <Bar maxBarSize={56} dataKey="usdt" name="Оборот USDT" fill="var(--brand)" radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="rounded-[8px] border border-border bg-surface p-4">
-                <div className="text-[13px] font-semibold text-text-primary mb-3">Чистая прибыль USDT по дням</div>
+              <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-surface p-4">
+                <div className="chart-heading font-extrabold text-text-primary mb-3">Чистая прибыль USDT по дням</div>
                 <div className="h-[220px]">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <LineChart data={data.daily}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                       <XAxis dataKey="date" tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
                       <YAxis tick={{ fill: 'var(--text-muted)', fontSize: 11 }} />
                       <Tooltip contentStyle={{ backgroundColor: 'var(--elevated)', borderColor: 'var(--border)', fontSize: '12px' }} />
-                      <Line type="monotone" dataKey="netProfitUsdt" name="Прибыль USDT" stroke="var(--success)" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="netProfitUsdt" name="Прибыль USDT" stroke="var(--success)" strokeWidth={2} dot={{ r: 3, fill: "var(--success)" }} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
@@ -369,7 +362,7 @@ export function OverviewPage() {
 
           {/* Breakdowns & Recent */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-[8px] border border-border bg-surface overflow-hidden flex flex-col">
+            <div className="rounded-lg border border-border bg-surface overflow-hidden flex flex-col">
               <div className="border-b border-border px-4 py-2.5 flex items-center justify-between gap-2">
                 <span className="text-[13px] font-semibold text-text-primary">
                   Оборот и прибыль по площадкам
@@ -379,7 +372,7 @@ export function OverviewPage() {
                 </span>
               </div>
               <div className="max-h-[340px] overflow-y-auto">
-                <table className="w-full border-collapse text-[12px]">
+                <table className="data-grid w-full border-collapse text-[12px]">
                   <thead className="sticky top-0 z-10 border-b border-border bg-elevated/95 backdrop-blur-sm text-[11px] uppercase text-text-muted">
                     <tr>
                       <th className="px-3 py-2 text-left">Площадка</th>
@@ -441,7 +434,7 @@ export function OverviewPage() {
               </div>
             </div>
 
-            <div className="rounded-[8px] border border-border bg-surface overflow-hidden flex flex-col">
+            <div className="rounded-lg border border-border bg-surface overflow-hidden flex flex-col">
               <div className="border-b border-border px-4 py-2.5 flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-text-primary">Последние заявки</span>
                 <button type="button" onClick={() => navigate('/sheet')} className="text-[12px] text-accent hover:underline">
@@ -449,7 +442,7 @@ export function OverviewPage() {
                 </button>
               </div>
               <div className="max-h-[340px] overflow-y-auto">
-                <table className="w-full border-collapse text-[12px]">
+                <table className="data-grid w-full border-collapse text-[12px]">
                   <thead className="sticky top-0 z-10 border-b border-border bg-elevated/95 backdrop-blur-sm text-[11px] uppercase text-text-muted">
                     <tr>
                       <th className="px-3 py-2 text-left">Заявка</th>

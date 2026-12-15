@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Download, Power, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Power, RotateCcw, X } from '../shared/ui/icons';
 import {
   EmployeeRole,
   SHEET_SHIFT_PERIOD_LABELS,
@@ -86,26 +86,27 @@ export function FinishShiftModal({
   if (finishedReport) {
     const tz = finishedReport.timezone || 'Europe/Moscow';
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-        <div className="w-full max-w-[520px] rounded-[8px] border border-border bg-surface shadow-2xl">
+      <div className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <div className="w-full max-w-[520px] dialog-panel rounded-lg border border-border bg-surface shadow-2xl">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 text-success" />
               <h3 className="text-[14px] font-semibold text-text-primary">Отчёт завершённой смены</h3>
             </div>
             <button
               type="button"
+              aria-label="Закрыть отчёт"
               onClick={() => {
                 setFinishedReport(null);
                 onClose();
               }}
-              className="rounded-[4px] p-1 text-text-muted hover:bg-hover hover:text-text-primary"
+              className="rounded-sm p-1 text-text-muted hover:bg-hover hover:text-text-primary"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
           <div className="p-4 space-y-3 text-[12px]">
-            <div className="divide-y divide-border rounded-[6px] border border-border tabular-nums">
+            <div className="divide-y divide-border rounded-md border border-border tabular-nums">
               <div className="px-3 py-2 flex justify-between">
                 <span className="text-text-secondary">Сотрудник</span>
                 <span className="font-medium text-text-primary">{finishedReport.employeeName}</span>
@@ -179,17 +180,17 @@ export function FinishShiftModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="w-full max-w-[520px] rounded-[8px] border border-border bg-surface shadow-2xl">
+    <div className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="w-full max-w-[520px] dialog-panel rounded-lg border border-border bg-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div className="flex items-center gap-2">
             <Power className="h-4 w-4 text-danger" />
             <h3 className="text-[14px] font-semibold text-text-primary">Завершение смены</h3>
           </div>
           <button
-            type="button"
+            aria-label="Закрыть" type="button"
             onClick={onClose}
-            className="rounded-[4px] p-1 text-text-muted hover:bg-hover hover:text-text-primary"
+            className="rounded-sm p-1 text-text-muted hover:bg-hover hover:text-text-primary"
           >
             <X className="h-4 w-4" />
           </button>
@@ -201,7 +202,7 @@ export function FinishShiftModal({
               Проверка незакрытых заявок смены...
             </div>
           ) : isError ? (
-            <div className="rounded-[6px] border border-danger/40 bg-danger/10 p-3 text-[12px] text-danger flex items-center justify-between gap-2">
+            <div className="rounded-md border border-danger/40 bg-danger/10 p-3 text-[12px] text-danger flex items-center justify-between gap-2">
               <span>Не удалось проверить состояние заявок.</span>
               <Button size="sm" variant="secondary" onClick={() => void refetch()}>
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -210,19 +211,19 @@ export function FinishShiftModal({
             </div>
           ) : blocking.length > 0 ? (
             <div className="space-y-2.5">
-              <div className="rounded-[6px] border border-amber-500/40 bg-amber-500/10 p-3 text-[12px] text-amber-200 flex items-start gap-2.5">
-                <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+              <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-[12px] text-warning flex items-start gap-2.5">
+                <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold">
                     Остались заявки со статусом «Нерелиз» ({blocking.length} шт.)
                   </div>
-                  <div className="mt-1 text-[11px] text-amber-200/80">
+                  <div className="mt-1 text-[11px] text-warning">
                     Завершите работу по этим заявкам (переведите статус в «Релиз») или оформите передачу через карточку заявки.
                   </div>
                 </div>
               </div>
 
-              <div className="max-h-[220px] overflow-y-auto divide-y divide-border rounded-[6px] border border-border bg-bg">
+              <div className="max-h-[220px] overflow-y-auto divide-y divide-border rounded-md border border-border bg-bg">
                 {blocking.map((o) => (
                   <div key={o.id} className="px-3 py-2 flex items-center justify-between gap-2 text-[12px]">
                     <div>
@@ -245,11 +246,11 @@ export function FinishShiftModal({
               </div>
             </div>
           ) : (
-            <div className="rounded-[6px] border border-emerald-500/40 bg-emerald-500/10 p-3 text-[12px] text-emerald-200 flex items-start gap-2.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+            <div className="rounded-md border border-success/40 bg-success/10 p-3 text-[12px] text-success flex items-start gap-2.5">
+              <CheckCircle2 className="h-4 w-4 text-success shrink-0 mt-0.5" />
               <div>
                 <div className="font-semibold">Все заявки смены закрыты или переданы</div>
-                <div className="mt-1 text-[11px] text-emerald-200/80">
+                <div className="mt-1 text-[11px] text-success">
                   После завершения смены добавление и изменение заявок в ней будет заблокировано. Прошлая смена останется доступна для просмотра.
                 </div>
               </div>
@@ -257,7 +258,7 @@ export function FinishShiftModal({
           )}
 
           {serverError && (
-            <div className="rounded-[6px] border border-danger/40 bg-danger/10 p-2.5 text-[12px] text-danger">
+            <div className="rounded-md border border-danger/40 bg-danger/10 p-2.5 text-[12px] text-danger">
               {serverError}
             </div>
           )}

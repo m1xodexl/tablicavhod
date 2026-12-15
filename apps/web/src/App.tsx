@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, X } from './shared/ui/icons';
 import { EmployeeRole, LostPaymentsResponseDto, ShiftDto } from '@processing/shared';
 import { api } from './shared/api/client';
 import { useWorkspaceStore } from './shared/store/workspaceStore';
@@ -186,55 +186,31 @@ function WorkspaceShell() {
   const title = pageTitles[location.pathname] ?? 'Таблица Входа';
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-bg text-text-primary">
+    <div className="h-dvh w-screen overflow-hidden flex bg-bg text-text-primary">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <Header title={title} shift={shift} elapsedSeconds={elapsedSeconds} />
-        {(shift || isAdmin) && shiftLostCount > 0 && (
-          <div
-            role="status"
-            className="shrink-0 border-b border-amber-500/50 bg-amber-500/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-amber-100"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
-              <span>
-                {isEmployee
-                  ? `Внимание: у вас есть заявки с потеряшками (${shiftLostCount} шт.).`
-                  : `Внимание: в доступных заявках есть потеряшки (${shiftLostCount} шт.).`}
-              </span>
+        <div className="workspace-notices">
+          {(shift || isAdmin) && shiftLostCount > 0 && location.pathname !== '/lost-payments' && (
+            <div className="notice text-danger" role="status">
+              <button type="button" onClick={() => navigate('/lost-payments')}>
+                <AlertTriangle className="h-4 w-4" />
+                Потеряшки · {shiftLostCount}
+              </button>
+              <button type="button" aria-label="Скрыть уведомление о потеряшках" onClick={() => { const ids = lostBannerData?.items.map((p) => p.id) ?? []; localStorage.setItem(lostStorageKey, JSON.stringify(ids)); setHiddenLost(ids); }}>
+                <X className="h-3 w-3" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/lost-payments')}
-              className="rounded-[5px] border border-amber-400/60 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-1 text-[11px] font-semibold text-amber-100 transition-colors"
-            >
-              Посмотреть
-            </button>
-            <button type="button" onClick={() => { const ids = lostBannerData?.items.map((p) => p.id) ?? []; localStorage.setItem(lostStorageKey, JSON.stringify(ids)); setHiddenLost(ids); }} className="rounded border border-amber-400/60 px-2 py-1">Скрыть</button>
-          </div>
-        )}
-        {handoversBannerCount > 0 && location.pathname !== '/handovers' && (
-          <div
-            role="status"
-            className="shrink-0 border-b border-purple-500/50 bg-purple-500/15 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-purple-100"
-          >
-            <div className="flex items-center gap-2">
-              <ArrowRightLeft className="h-4 w-4 text-purple-300 shrink-0" />
-              <span>
-                {isEmployee
-                  ? `Внимание: есть заявки, ожидающие передачи (${handoversBannerCount} шт.).`
-                  : `Внимание: в разделе «Передачки» есть заявки (${handoversBannerCount} шт.).`}
-              </span>
+          )}
+          {handoversBannerCount > 0 && location.pathname !== '/handovers' && (
+            <div className="notice text-accent" role="status">
+              <button type="button" onClick={() => navigate('/handovers')}>
+                <ArrowRightLeft className="h-4 w-4" />
+                Передачки · {handoversBannerCount}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/handovers')}
-              className="rounded-[5px] border border-purple-400/60 bg-purple-500/25 hover:bg-purple-500/35 px-2.5 py-1 text-[11px] font-semibold text-purple-100 transition-colors"
-            >
-              Посмотреть
-            </button>
-          </div>
-        )}
+          )}
+        </div>
         <Suspense fallback={<PageLoading />}><Routes>
           <Route
             path="/"

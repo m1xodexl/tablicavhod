@@ -1,56 +1,80 @@
+@import '@fontsource-variable/manrope';
+
 :root,
 [data-theme='dark'] {
-  --bg: #0B0C14;
-  --sidebar: #0F101A;
-  --surface: #141625;
-  --elevated: #1A1D31;
-  --hover: #1E2238;
-  --border: #252942;
-  --text-primary: #F1F2F7;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
-  --accent: #6D5DFB;
-  --accent-muted: rgba(109, 93, 251, 0.16);
-  --success: #34D399;
-  --success-muted: rgba(52, 211, 153, 0.14);
-  --warning: #FBBF24;
-  --warning-muted: rgba(251, 191, 36, 0.15);
-  --danger: #F87171;
-  --danger-muted: rgba(248, 113, 113, 0.15);
-  --row-selected: rgba(109, 93, 251, 0.12);
+  color-scheme: dark;
+  --bg-rgb: 13 11 26;
+  --sidebar-rgb: 17 15 34;
+  --surface-rgb: 22 18 40;
+  --elevated-rgb: 28 23 51;
+  --hover-rgb: 38 30 68;
+  --border-rgb: 53 40 90;
+  --text-primary-rgb: 232 226 255;
+  --text-secondary-rgb: 179 166 217;
+  --text-muted-rgb: 155 142 196;
+  --accent-rgb: 180 154 255;
+  --success-rgb: 46 204 138;
+  --warning-rgb: 255 152 88;
+  --danger-rgb: 255 112 136;
+  --info-rgb: 77 200 255;
+  --critical-rgb: 200 43 80;
+  --magenta-rgb: 225 118 212;
 }
 
 [data-theme='light'] {
-  --bg: #F5F6F8;
-  --sidebar: #ECEEF2;
-  --surface: #FFFFFF;
-  --elevated: #F8F9FB;
-  --hover: #F0F2F5;
-  --border: #DCE0E6;
-  --text-primary: #141619;
-  --text-secondary: #4E5460;
-  --text-muted: #7C828E;
-  --accent: #3B66EB;
-  --accent-muted: rgba(59, 102, 235, 0.1);
-  --success: #1F9363;
-  --success-muted: rgba(31, 147, 99, 0.11);
-  --warning: #B87D14;
-  --warning-muted: rgba(184, 125, 20, 0.12);
-  --danger: #C93E3E;
-  --danger-muted: rgba(201, 62, 62, 0.11);
-  --row-selected: rgba(59, 102, 235, 0.08);
+  color-scheme: light;
+  --bg-rgb: 246 244 252;
+  --sidebar-rgb: 251 250 255;
+  --surface-rgb: 255 255 255;
+  --elevated-rgb: 243 239 254;
+  --hover-rgb: 238 232 252;
+  --border-rgb: 220 212 239;
+  --text-primary-rgb: 35 27 62;
+  --text-secondary-rgb: 81 69 111;
+  --text-muted-rgb: 105 94 132;
+  --accent-rgb: 104 52 207;
+  --success-rgb: 8 117 79;
+  --warning-rgb: 152 68 6;
+  --danger-rgb: 178 24 66;
+  --info-rgb: 3 106 149;
+  --critical-rgb: 187 33 70;
+  --magenta-rgb: 161 40 144;
 }
 
 :root {
-  --sidebar-width: 216px;
+  --bg: rgb(var(--bg-rgb));
+  --sidebar: rgb(var(--sidebar-rgb));
+  --surface: rgb(var(--surface-rgb));
+  --elevated: rgb(var(--elevated-rgb));
+  --hover: rgb(var(--hover-rgb));
+  --border: rgb(var(--border-rgb));
+  --text-primary: rgb(var(--text-primary-rgb));
+  --text-secondary: rgb(var(--text-secondary-rgb));
+  --text-muted: rgb(var(--text-muted-rgb));
+  --accent: rgb(var(--accent-rgb));
+  --success: rgb(var(--success-rgb));
+  --warning: rgb(var(--warning-rgb));
+  --danger: rgb(var(--danger-rgb));
+  --info: rgb(var(--info-rgb));
+  --critical: rgb(var(--critical-rgb));
+  --magenta: rgb(var(--magenta-rgb));
+  --accent-muted: rgb(var(--accent-rgb) / 0.13);
+  --success-muted: rgb(var(--success-rgb) / 0.13);
+  --danger-muted: rgb(var(--danger-rgb) / 0.13);
+  --warning-muted: rgb(var(--warning-rgb) / 0.13);
+  --brand: #7c4dff;
+  --gradient: linear-gradient(135deg, var(--brand), #c044b4);
+  --row-selected: rgb(var(--accent-rgb) / 0.1);
+  --hairline: rgb(110 70 200 / 0.2);
+  --sidebar-width: 220px;
   --sidebar-collapsed-width: 56px;
-  --header-height: 48px;
+  --header-height: 56px;
   --row-height-standard: 44px;
   --row-height-compact: 36px;
-  --control-height: 34px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --control-height: 36px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
 }
 
 * {
@@ -66,8 +90,8 @@ body,
   padding: 0;
   background-color: var(--bg);
   color: var(--text-primary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  font-size: 13px;
+  font-family: 'Manrope Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -78,14 +102,14 @@ body,
 
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: rgb(var(--text-muted-rgb) / 0.4);
   border-radius: 3px;
 }
 

@@ -1,7 +1,18 @@
+import {
+  AlertTriangle,
+  Check,
+  Coins,
+  Inbox,
+  Pencil,
+  RotateCcw,
+  Ruble,
+  Search,
+  X,
+} from '../shared/ui/icons';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Check, Pencil, RotateCcw, Search, X } from 'lucide-react';
+
 import {
   EmployeeDto,
   EmployeeRole,
@@ -186,18 +197,18 @@ export function LostPaymentsPage() {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+    <div className="queue-page flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Сводка потеряшек */}
-      <div className="px-5 pt-4 pb-3 border-b border-border bg-surface/50 space-y-3">
+      <div className="px-5 pt-4 pb-3 border-b border-border bg-bg space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] bg-rose-500/20 text-rose-400 border border-rose-500/40">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-danger/20 text-danger border border-danger/40">
               <AlertTriangle className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-[14px] font-semibold text-text-primary flex items-center gap-2">
+              <h2 className="text-[16px] font-extrabold text-text-primary flex items-center gap-2">
                 Общий пул потеряшек
-                <span className="inline-flex items-center rounded-[4px] bg-rose-600/25 border border-rose-500/50 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
+                <span className="inline-flex items-center rounded-sm bg-danger/25 border border-danger/50 px-1.5 py-0.5 text-[11px] font-medium text-danger">
                   {summary.totalCount}
                 </span>
               </h2>
@@ -209,22 +220,25 @@ export function LostPaymentsPage() {
           {isFetching && <span className="text-[11px] text-text-muted">Обновление...</span>}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-[6px] border border-rose-500/40 bg-rose-950/20 px-3.5 py-2.5">
-            <div className="text-[11px] text-rose-300/80">Всего кейсов в пуле</div>
-            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-rose-300">
+        <div className="metric-grid loss-metrics grid grid-cols-3">
+          <div className="metric">
+              <Inbox className="metric-icon text-danger" />
+            <div className="text-[11px] text-danger">Всего кейсов в пуле</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-danger">
               {summary.totalCount}
             </div>
           </div>
-          <div className="rounded-[6px] border border-rose-500/40 bg-rose-950/20 px-3.5 py-2.5">
-            <div className="text-[11px] text-rose-300/80">Сумма в рублях (RUB)</div>
-            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-rose-200">
+          <div className="metric">
+              <Ruble className="metric-icon text-info" />
+            <div className="text-[11px] text-danger">Сумма в рублях (RUB)</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-danger">
               {formatRub(summary.totalRub)}
             </div>
           </div>
-          <div className="rounded-[6px] border border-rose-500/40 bg-rose-950/20 px-3.5 py-2.5">
-            <div className="text-[11px] text-rose-300/80">Сумма в USDT</div>
-            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-rose-200">
+          <div className="metric">
+              <Coins className="metric-icon text-accent" />
+            <div className="text-[11px] text-danger">Сумма в USDT</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-danger">
               {formatUsdt(summary.totalUsdt)}
             </div>
           </div>
@@ -234,7 +248,7 @@ export function LostPaymentsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="h-8 px-3 rounded-[5px] border border-border bg-surface text-[12px] text-text-primary hover:bg-hover"
+            className="h-8 px-3 rounded-sm border border-border bg-surface text-[12px] text-text-primary hover:bg-hover"
             onClick={() => setHistory(!history)}
           >
             {history ? 'Открытые кейсы' : 'История закрытий'}
@@ -253,7 +267,7 @@ export function LostPaymentsPage() {
             aria-label="Фильтр по сотруднику"
             value={employeeId}
             onChange={(e) => setEmployeeId(e.target.value)}
-            className="h-8 rounded-[5px] border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+            className="h-8 rounded-sm border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
           >
             <option value="">Все сотрудники</option>
             {employees.map((emp) => (
@@ -267,7 +281,7 @@ export function LostPaymentsPage() {
             aria-label="Фильтр по площадке"
             value={merchantId}
             onChange={(e) => setMerchantId(e.target.value)}
-            className="h-8 rounded-[5px] border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+            className="h-8 rounded-sm border border-border bg-surface px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
           >
             <option value="">Все площадки</option>
             {merchants.map((m) => (
@@ -300,7 +314,7 @@ export function LostPaymentsPage() {
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1 h-8 rounded-[5px] border border-border bg-surface px-2.5 text-[12px] text-text-secondary hover:bg-hover hover:text-text-primary"
+              className="inline-flex items-center gap-1 h-8 rounded-sm border border-border bg-surface px-2.5 text-[12px] text-text-secondary hover:bg-hover hover:text-text-primary"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Сбросить
@@ -321,7 +335,7 @@ export function LostPaymentsPage() {
               closures.map((c) => (
                 <div
                   key={c.id}
-                  className="rounded-[6px] border border-border bg-surface px-3.5 py-2.5 text-[12px] flex flex-wrap items-center justify-between gap-2"
+                  className="rounded-md border border-border bg-surface px-3.5 py-2.5 text-[12px] flex flex-wrap items-center justify-between gap-2"
                 >
                   <div className="space-y-0.5">
                     <div className="font-medium text-text-primary tabular-nums">
@@ -332,7 +346,7 @@ export function LostPaymentsPage() {
                         </span>
                       ) : null}
                       {' · '}
-                      <span className="text-emerald-400">
+                      <span className="text-success">
                         {formatRub(c.rubAmount)} ({formatUsdt(c.usdtAmount)})
                       </span>
                     </div>
@@ -382,14 +396,14 @@ export function LostPaymentsPage() {
           </div>
         ) : isError ? (
           <div className="p-8 max-w-md mx-auto text-center space-y-3">
-            <div className="rounded-[6px] border border-danger/40 bg-danger/10 p-4 text-[13px] text-danger">
+            <div className="rounded-md border border-danger/40 bg-danger/10 p-4 text-[13px] text-danger">
               Не удалось загрузить список потеряшек:{' '}
               {error instanceof Error ? error.message : 'Ошибка сети или сервера'}
             </div>
             <button
               type="button"
               onClick={() => void refetch()}
-              className="inline-flex items-center gap-1.5 rounded-[5px] border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-text-primary hover:bg-hover"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface px-3 py-1.5 text-[12px] font-medium text-text-primary hover:bg-hover"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Повторить
@@ -407,7 +421,7 @@ export function LostPaymentsPage() {
             />
           </div>
         ) : (
-          <table className="w-full text-left border-collapse text-[12px]">
+          <table className="data-grid w-full text-left border-collapse text-[12px]">
             <thead className="sticky top-0 z-10 bg-surface border-b border-border text-[11px] uppercase tracking-wider text-text-muted">
               <tr>
                 <th className="py-2.5 px-3 font-medium">Сотрудник / Заявка</th>
@@ -437,7 +451,7 @@ export function LostPaymentsPage() {
                       if (!isEditing) openCaseCard(item);
                     }}
                     className={cn(
-                      'transition-colors border-l-2 border-l-rose-500 bg-rose-950/15 hover:bg-rose-950/25',
+                      'transition-colors border-l-2 border-l-rose-500 bg-danger/10 hover:bg-danger/10',
                       !isEditing && 'cursor-pointer',
                     )}
                   >
@@ -499,10 +513,10 @@ export function LostPaymentsPage() {
                     </td>
 
                     <td className="py-2.5 px-3 text-right align-top tabular-nums">
-                      <div className="font-semibold text-rose-200">
+                      <div className="font-semibold text-danger">
                         {formatRub(item.rubAmount)}
                       </div>
-                      <div className="text-[11px] text-rose-300/80">
+                      <div className="text-[11px] text-danger">
                         {formatUsdt(item.usdtAmount)}
                       </div>
                     </td>
@@ -533,7 +547,7 @@ export function LostPaymentsPage() {
                                   comment: editComment.trim() || null,
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded bg-accent px-2 py-0.5 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded brand-fill px-2 py-0.5 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
                             >
                               <Check className="h-3 w-3" />
                               Сохранить
@@ -581,7 +595,7 @@ export function LostPaymentsPage() {
                           setClosingItem(item);
                           setClosingComment('');
                         }}
-                        className="rounded-[5px] bg-emerald-600 px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors"
+                        className="rounded-sm bg-success/15 border border-success/40 px-2.5 py-1 text-[11.5px] font-bold text-success hover:bg-success/25 disabled:opacity-50 transition-colors"
                       >
                         Успех
                       </button>
@@ -597,7 +611,7 @@ export function LostPaymentsPage() {
       {/* Карточка кейса потеряшки */}
       {selectedCase && (
         <div
-          className="fixed inset-0 z-40 flex justify-end bg-black/55"
+          className="scrim fixed inset-0 z-40 flex justify-end bg-black/55"
           onClick={() => setSelectedCase(null)}
         >
           <div
@@ -607,10 +621,10 @@ export function LostPaymentsPage() {
             <div className="px-4 py-3 border-b border-border flex items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center rounded-[4px] border border-rose-500/60 bg-rose-600/30 px-2 py-0.5 text-[11px] font-semibold text-rose-200">
+                  <span className="inline-flex items-center rounded-sm border border-danger/60 bg-danger/30 px-2 py-0.5 text-[11px] font-semibold text-danger">
                     Потеряшка
                   </span>
-                  <span className="text-[14px] font-semibold text-text-primary tabular-nums">
+                  <span className="text-[16px] font-extrabold text-text-primary tabular-nums">
                     Заявка №{selectedCase.dailyNumber}
                   </span>
                   <span className="text-[11px] text-text-muted tabular-nums">
@@ -641,18 +655,18 @@ export function LostPaymentsPage() {
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {/* Сумма и площадка */}
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-[8px] border border-rose-500/40 bg-rose-950/20 p-3 tabular-nums">
-                  <div className="text-[11px] text-rose-300/80">Сумма платежа</div>
-                  <div className="mt-0.5 text-[17px] font-semibold text-rose-200">
+                <div className="rounded-lg border border-danger/40 bg-danger/10 p-3 tabular-nums">
+                  <div className="text-[11px] text-danger">Сумма платежа</div>
+                  <div className="mt-0.5 text-[17px] font-semibold text-danger">
                     {formatRub(selectedCase.rubAmount)}
                   </div>
-                  <div className="text-[12px] text-rose-300/90">
+                  <div className="text-[12px] text-danger">
                     {formatUsdt(selectedCase.usdtAmount)}
                   </div>
                 </div>
-                <div className="rounded-[8px] border border-border bg-bg p-3">
+                <div className="rounded-lg border border-border bg-bg p-3">
                   <div className="text-[11px] text-text-muted">Площадка</div>
-                  <div className="mt-0.5 text-[14px] font-semibold text-text-primary">
+                  <div className="mt-0.5 text-[16px] font-extrabold text-text-primary">
                     {selectedCase.merchantName || 'Не указана'}
                   </div>
                   <div className="text-[11px] text-text-muted tabular-nums">
@@ -662,7 +676,7 @@ export function LostPaymentsPage() {
               </div>
 
               {/* Данные клиента и реквизитов из заявки */}
-              <div className="rounded-[8px] border border-border bg-bg p-3.5 space-y-2.5 text-[12px]">
+              <div className="rounded-lg border border-border bg-bg p-3.5 space-y-2.5 text-[12px]">
                 <div className="text-[10.5px] uppercase tracking-wider text-text-muted">
                   Данные клиента и реквизитов
                 </div>
@@ -705,7 +719,7 @@ export function LostPaymentsPage() {
               </div>
 
               {/* Поля кейса потеряшки */}
-              <div className="rounded-[8px] border border-border bg-bg p-3.5 space-y-3">
+              <div className="rounded-lg border border-border bg-bg p-3.5 space-y-3">
                 <div className="text-[10.5px] uppercase tracking-wider text-text-muted">
                   Детали кейса
                 </div>
@@ -729,7 +743,7 @@ export function LostPaymentsPage() {
                     onChange={(e) => setCardComment(e.target.value)}
                     placeholder="Например: Ждём пруф от 7X"
                     rows={3}
-                    className="w-full resize-y rounded-[7px] border border-border bg-surface px-2.5 py-2 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+                    className="w-full resize-y rounded-md border border-border bg-surface px-2.5 py-2 text-[12px] text-text-primary focus:border-accent focus:outline-none"
                   />
                 </div>
                 <div className="flex justify-end">
@@ -792,15 +806,15 @@ export function LostPaymentsPage() {
       {/* Модалка закрытия кейса с итоговым комментарием */}
       {closingItem && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
           onClick={() => setClosingItem(null)}
         >
           <div
-            className="w-full max-w-[420px] rounded-[10px] border border-border bg-surface shadow-2xl"
+            className="w-full max-w-[420px] dialog-panel rounded-lg border border-border bg-surface shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <h3 className="text-[14px] font-semibold text-text-primary">
+              <h3 className="text-[16px] font-extrabold text-text-primary">
                 Закрыть кейс потеряшки · №{closingItem.dailyNumber}
               </h3>
               <button
@@ -812,10 +826,10 @@ export function LostPaymentsPage() {
               </button>
             </div>
             <div className="p-4 space-y-3">
-              <div className="rounded-[7px] border border-border bg-bg px-3 py-2 text-[12px] space-y-1">
+              <div className="rounded-md border border-border bg-bg px-3 py-2 text-[12px] space-y-1">
                 <div className="text-text-primary font-medium">
                   {closingItem.merchantName || 'Площадка не указана'} ·{' '}
-                  <span className="tabular-nums text-emerald-400">
+                  <span className="tabular-nums text-success">
                     {formatRub(closingItem.rubAmount)} ({formatUsdt(closingItem.usdtAmount)})
                   </span>
                 </div>
@@ -834,7 +848,7 @@ export function LostPaymentsPage() {
                   onChange={(e) => setClosingComment(e.target.value)}
                   placeholder="Например: Пруф получен от 7X, платёж зачислен"
                   rows={2}
-                  className="w-full resize-y rounded-[7px] border border-border bg-bg px-2.5 py-2 text-[12px] text-text-primary focus:border-accent focus:outline-none"
+                  className="w-full resize-y rounded-md border border-border bg-bg px-2.5 py-2 text-[12px] text-text-primary focus:border-accent focus:outline-none"
                 />
               </div>
             </div>

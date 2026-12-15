@@ -4,13 +4,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Гарантируем читаемый фон и цвет текста у выпадающих списков в Windows/Chrome */
-select option {
-  background-color: var(--bg-surface, #13141f);
-  color: var(--text-primary, #f8fafc);
-}
-
-
 /* Subtle entrance for the shift report preview. */
 @media (prefers-reduced-motion: no-preference) {
   .report-preview-overlay {

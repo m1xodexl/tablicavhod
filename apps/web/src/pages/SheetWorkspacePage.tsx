@@ -1,25 +1,31 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRightLeft,
   BarChart3,
   CheckCircle2,
-  Copy,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Clock,
+  Coins,
+  Copy,
   Download,
   Loader2,
   MessageSquareText,
   Plus,
+  Profit,
+  Receipt,
   Search,
   Send,
   Wallet,
-} from 'lucide-react';
+  Filter,
+} from '../shared/ui/icons';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+
 import {
   EmployeeDto,
   EmployeeRole,
@@ -119,7 +125,7 @@ function EditableCell({ value, placeholder = '—', label, displayValue, numeric
           }
         }}
         className={cn(
-          'w-full h-[26px] px-1.5 rounded-[4px] border border-accent bg-bg text-[12px] text-text-primary focus:outline-none',
+          'w-full h-[26px] px-1.5 rounded-sm border border-accent bg-bg text-[12px] text-text-primary focus:outline-none',
           numeric && 'text-right tabular-nums',
           className,
         )}
@@ -151,7 +157,7 @@ function EditableCell({ value, placeholder = '—', label, displayValue, numeric
         if (event.key === 'F2') { event.preventDefault(); setEditing(true); }
       } : undefined}
       className={cn(
-        'group w-full h-[26px] px-1.5 rounded-[4px] text-left text-[12px] truncate hover:bg-hover/80 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent transition-colors',
+        'group w-full h-[26px] px-1.5 rounded-sm text-left text-[12px] truncate hover:bg-hover/80 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent transition-colors',
         onCopy ? 'cursor-copy' : 'cursor-text',
         numeric && 'text-right tabular-nums',
         !value && 'text-text-muted',
@@ -228,18 +234,18 @@ function InlinePaymentRow({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 rounded-[7px] border px-2.5 py-1.5 text-[11px] tabular-nums transition-colors',
+        'flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-[11px] tabular-nums transition-colors',
         isLost
-          ? 'border-rose-500 bg-rose-600/25 text-rose-50'
+          ? 'border-danger bg-danger/25 text-danger'
           : 'border-border bg-surface text-text-primary',
       )}
     >
-      <span className={cn('font-semibold w-6', isLost ? 'text-rose-200' : 'text-text-muted')}>
+      <span className={cn('font-semibold w-6', isLost ? 'text-danger' : 'text-text-muted')}>
         #{index + 1}
       </span>
 
       {isLost && (
-        <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold">
+        <span className="px-1.5 py-0.5 rounded bg-critical text-white text-[10px] font-semibold">
           Потеряшка
         </span>
       )}
@@ -274,7 +280,7 @@ function InlinePaymentRow({
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             if (e.key === 'Escape') setUsdt(payment.usdtAmount);
           }}
-          className="h-[24px] w-[78px] rounded border border-border bg-bg px-1.5 text-[11px] font-medium text-sky-400 focus:border-accent focus:outline-none tabular-nums"
+          className="h-[24px] w-[78px] rounded border border-border bg-bg px-1.5 text-[11px] font-medium text-info focus:border-accent focus:outline-none tabular-nums"
         />
       </div>
 
@@ -285,7 +291,7 @@ function InlinePaymentRow({
         onChange={(e) => onSave({ merchantId: e.target.value || null })}
         className={cn(
           'h-[24px] rounded border bg-bg px-1.5 text-[11px] focus:border-accent focus:outline-none',
-          payment.coefficient === null ? 'border-amber-500/60 text-amber-300' : 'border-border text-text-primary',
+          payment.coefficient === null ? 'border-warning/60 text-warning' : 'border-border text-text-primary',
         )}
       >
         <option value="">— Площадка —</option>
@@ -300,11 +306,11 @@ function InlinePaymentRow({
       </select>
 
       {payment.coefficient !== null ? (
-        <span className={cn('text-[11px] tabular-nums', isLost ? 'text-rose-200' : 'text-text-muted')}>
+        <span className={cn('text-[11px] tabular-nums', isLost ? 'text-danger' : 'text-text-muted')}>
           ×{Number(payment.coefficient)} → <strong className="text-text-primary">{Number(payment.effectiveUsdt).toFixed(2)} $</strong>
         </span>
       ) : (
-        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-medium">
+        <span className="px-1.5 py-0.5 rounded bg-warning/20 text-warning text-[10px] font-medium">
           Неполный расчёт (нет площадки)
         </span>
       )}
@@ -323,7 +329,7 @@ function InlinePaymentRow({
         className={cn(
           'h-[24px] px-1.5 rounded text-[10.5px] font-semibold border transition-colors cursor-pointer focus:outline-none',
           isLost
-            ? 'bg-rose-600 border-rose-400 text-white'
+            ? 'bg-critical border-danger text-white'
             : 'bg-elevated border-border text-text-secondary hover:border-accent/60',
         )}
       >
@@ -495,6 +501,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const [openPhonesOrderId, setOpenPhonesOrderId] = useState<string | null>(null);
   const [phoneMenuPosition, setPhoneMenuPosition] = useState({ top: 0, left: 0 });
   const [expandedPaymentOrderIds, setExpandedPaymentOrderIds] = useState<Record<string, boolean>>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [onlyLost, setOnlyLost] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [lostDraft, setLostDraft] = useState<{
@@ -759,6 +766,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
     ordersWithPayments.length > 0 && ordersWithPayments.every((o) => expandedPaymentOrderIds[o.id]);
   const tableColCount = isManager ? 18 : 17;
 
+  const filterCount = [accountId, sourceId, statusId, employeeId, isManager && shiftScope === 'current'].filter(Boolean).length;
+
   const toggleAllPayments = () => {
     if (allPaymentsExpanded) {
       setExpandedPaymentOrderIds({});
@@ -771,13 +780,14 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
 
   return (
     <div className="flex-1 flex min-h-0 overflow-hidden relative">
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="sheet-scroll flex-1 flex flex-col min-w-0 min-h-0">
         {/* Верхняя часть: 4 KPI-карточки + Новая заявка */}
-        <div className="px-4 sm:px-5 py-4 border-b border-border bg-surface flex flex-col items-stretch sm:flex-row sm:items-center justify-between gap-4">
-          <div className="workspace-summary-enter grid w-full grid-cols-2 lg:grid-cols-4 rounded-xl border border-border bg-bg/35 overflow-hidden flex-1 min-w-0">
-            <div className="min-w-0 px-4 py-3 border-b lg:border-b-0 border-r border-border last:border-r-0 flex items-center gap-3">
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-text-secondary leading-tight sm:truncate">Оборот $ / Оборот ₽</div>
+        <div className="sheet-summary flex flex-col items-stretch xl:flex-row xl:items-center justify-between gap-3">
+          <div className="metric-grid sheet-metrics workspace-summary-enter grid w-full grid-cols-2 lg:grid-cols-4 flex-1 min-w-0">
+            <div className="metric">
+              <Coins className="metric-icon text-accent" />
+              <div className="metric-content">
+                <div className="text-[11px] font-medium text-text-secondary leading-tight">Оборот $ / ₽</div>
                 <div className="mt-1 text-[19px] font-semibold tracking-tight tabular-nums text-text-primary">
                   {isLoading ? '—' : formatUsdt(summary?.totalTurnoverUsdt ?? 0).replace('USDT', '$')}
                 </div>
@@ -787,21 +797,23 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               </div>
             </div>
 
-            <div className="min-w-0 px-4 py-3 border-b lg:border-b-0 border-r border-border last:border-r-0 flex items-center gap-3">
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-text-secondary leading-tight sm:truncate">Нерелиз ($)</div>
+            <div className="metric">
+              <Clock className="metric-icon text-warning" />
+              <div className="metric-content">
+                <div className="text-[11px] font-medium text-text-secondary leading-tight">Нерелиз ($)</div>
                 <div className="mt-1 text-[19px] font-semibold tracking-tight tabular-nums text-text-primary">
                   {isLoading ? '—' : formatUsdt(summary?.unreleasedUsdt ?? 0).replace('USDT', '$')}
                 </div>
-                <div className="mt-0.5 text-[11px] text-amber-400 tabular-nums">
+                <div className="mt-0.5 text-[11px] text-warning tabular-nums">
                   {isLoading ? 'Загрузка...' : `Остаток: ${formatRub(summary?.totalRemainingRub ?? '0')}`}
                 </div>
               </div>
             </div>
 
-            <div className="min-w-0 px-4 py-3 border-b lg:border-b-0 border-r border-border last:border-r-0 flex items-center gap-3">
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-text-secondary leading-tight sm:truncate">Заявок (Релиз) / Чеков</div>
+            <div className="metric">
+              <Receipt className="metric-icon text-info" />
+              <div className="metric-content">
+                <div className="text-[11px] font-medium text-text-secondary leading-tight">Релиз / чеки</div>
                 <div className="mt-1 text-[19px] font-semibold tracking-tight tabular-nums text-text-primary">
                   {isLoading ? (
                     '—'
@@ -815,25 +827,26 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 <div className="mt-0.5 text-[11px] text-text-secondary flex items-center gap-1.5 flex-wrap">
                   <span>Всего строк: {isLoading ? '—' : (summary?.ordersCount ?? 0)}</span>
                   {(summary?.lostPaymentsCount ?? 0) > 0 && (
-                    <span className="text-rose-400 font-medium">
-                      · Потеряшек: {summary?.lostPaymentsCount} ({formatRub(summary?.lostPaymentsRub ?? '0')})
+                    <span className="text-danger font-medium">
+                      Потеряшек: {summary?.lostPaymentsCount} ({formatRub(summary?.lostPaymentsRub ?? '0')})
                     </span>
                   )}
                 </div>
               </div>
             </div>
 
-            <div className="min-w-0 px-4 py-3 border-b lg:border-b-0 border-r border-border last:border-r-0 flex items-center gap-3">
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-text-secondary leading-tight sm:truncate">Прибыль ($)</div>
-                <div className="mt-1 text-[19px] font-semibold tracking-tight tabular-nums text-text-primary">
+            <div className="metric">
+              <Profit className="metric-icon text-success" />
+              <div className="metric-content">
+                <div className="text-[11px] font-medium text-text-secondary leading-tight">Прибыль ($)</div>
+                <div className={cn("mt-1 text-[19px] font-semibold tracking-tight tabular-nums", Number(summary?.totalProfitUsdt) < 0 ? "text-danger" : "text-success")}>
                   {isLoading ? '—' : formatUsdt(summary?.totalProfitUsdt ?? 0).replace('USDT', '$')}
                 </div>
-                <div className="mt-0.5 text-[11px] text-text-secondary tabular-nums sm:truncate">
-                  Личная: {Number(summary?.totalPersonalProfitUsdt ?? 0).toFixed(2)} $ · Посты: {Number(summary?.postsProfitUsdt ?? 0).toFixed(2)} $
+                <div className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
+                  <span className="inline-block">Личная: {Number(summary?.totalPersonalProfitUsdt ?? 0).toFixed(2)} $</span>{' '}<span className="inline-block">Посты: {Number(summary?.postsProfitUsdt ?? 0).toFixed(2)} $</span>
                 </div>
                 {(summary?.incompleteOrdersCount ?? 0) > 0 && (
-                  <div className="text-[10px] text-amber-400 truncate">
+                  <div className="text-[10px] text-warning truncate">
                     ⚠ Без площадки: {summary?.incompleteOrdersCount} заявк.
                   </div>
                 )}
@@ -847,7 +860,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               disabled={isReadOnlyShift || createOrderMut.isPending}
               title={isReadOnlyShift ? 'Начните смену для создания заявок' : undefined}
               onClick={() => createOrderMut.mutate()}
-              className="workspace-press h-[38px] px-5 rounded-[10px] text-[13px] font-semibold"
+              className="workspace-press w-full h-[40px] px-5 text-[13px] font-bold"
             >
               <Plus className="w-4 h-4" />
               Новая заявка
@@ -873,19 +886,97 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             )}
           </div>
         )}
-        <div className="px-4 sm:px-5 py-3 border-b border-border bg-bg flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="order-0 relative w-full sm:w-[260px]">
+        <div className="sheet-toolbar">
+          <div className="sheet-tools" data-expanded={filtersOpen}>
+            <div className="order-0 relative">
               <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
               <Input
                 aria-label="Поиск заявок"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Поиск: №, ID, ФИО, тел..."
-                className="h-9 pl-8 text-[12px] rounded-[8px] bg-surface"
+                className="h-9 pl-8 text-[12px] bg-surface"
               />
             </div>
 
+            <Button size="sm" className="filter-toggle md:hidden" aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((open) => !open)}>
+              <Filter className="h-4 w-4" /> Фильтры{filterCount ? ' · ' + filterCount : ''}
+            </Button>
+            <select
+              aria-label="Аккаунт"
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary"
+            >
+              <option value="">Все аккаунты</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Источник"
+              value={sourceId}
+              onChange={(e) => setSourceId(e.target.value)}
+              className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary"
+            >
+              <option value="">Все источники</option>
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Статус"
+              value={statusId}
+              onChange={(e) => setStatusId(e.target.value)}
+              className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary"
+            >
+              <option value="">Все статусы</option>
+              {statuses.map((st) => (
+                <option
+                  key={st.id}
+                  value={st.id}
+                  style={{ color: getDictOptionColor(st.color) }}
+                >
+                  ● {st.name}
+                </option>
+              ))}
+            </select>
+
+            {isManager && (
+              <>
+                {!ownOrders && <select
+                  aria-label="Сотрудник"
+              value={employeeId}
+                  onChange={(e) => { setEmployeeId(e.target.value); if (teamOrders && !e.target.value) setShiftScope('all'); }}
+                  className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary"
+                >
+                  <option value="">Все сотрудники</option>
+                  {(employees ?? []).filter((emp) => !teamOrders || emp.id !== currentEmployeeId).map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.displayName}
+                    </option>
+                  ))}
+                </select>}
+                <select
+                  aria-label="Смена"
+              value={shiftScope}
+                  onChange={(e) => setShiftScope(e.target.value as 'current' | 'all')}
+                  className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary"
+                >
+                  <option value="all">Все смены</option>
+                  {(!teamOrders || employeeId) && <option value="current">Текущая смена</option>}
+                </select>
+              </>
+            )}
+          </div>
+          <div className="sheet-actions">
             <Button
               size="sm"
               variant="secondary"
@@ -925,7 +1016,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                   });
                 }
               }}
-              className="order-2 h-9 rounded-[8px]"
+              className="h-9"
             >
               <Copy className="w-3.5 h-3.5" />
               Скопировать отчёт
@@ -963,7 +1054,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                     setExportingReport(false);
                   }
                 }}
-                className="order-2 h-9 rounded-[8px]"
+                className="h-9"
               >
                 <Download className="w-3.5 h-3.5" />
                 {exportingReport ? 'Подготовка отчёта...' : 'Отчёт .xlsx'}
@@ -975,7 +1066,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               variant="secondary"
               onClick={() => setAnalyticsOpen(true)}
               title="Сводка по площадкам/мерчам и источникам (постоянникам)"
-              className="order-2 h-9 rounded-[8px]"
+              className="h-9"
             >
               <BarChart3 className="w-3.5 h-3.5 text-accent" />
               Аналитика
@@ -987,7 +1078,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 variant="secondary"
                 onClick={toggleAllPayments}
                 title="Свернуть или развернуть все платежи под строками"
-                className={cn('order-2 h-9 rounded-[8px]', isAdmin && 'hidden xl:inline-flex')}
+                className={cn('h-9', isAdmin ? 'hidden xl:inline-flex' : 'hidden md:inline-flex')}
               >
                 {allPaymentsExpanded ? (
                   <ChevronsDownUp className="w-3.5 h-3.5 text-accent" />
@@ -1004,10 +1095,10 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               onClick={() => setOnlyLost((v) => !v)}
               title="Показать только заявки с потеряшками"
               className={cn(
-                'order-2 h-9 rounded-[8px]',
+                'h-9',
                 onlyLost
-                  ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-500'
-                  : totalLostPaymentsCount > 0 && 'border-rose-500/60 text-rose-400 hover:bg-rose-500/15',
+                  ? 'bg-critical hover:brightness-110 text-white border-danger'
+                  : totalLostPaymentsCount > 0 && 'border-danger/60 text-danger hover:bg-danger/15',
               )}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
@@ -1016,7 +1107,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 <span
                   className={cn(
                     'ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums',
-                    onlyLost ? 'bg-white/20 text-white' : 'bg-rose-500/20 text-rose-300',
+                    onlyLost ? 'bg-white/20 text-white' : 'bg-danger/20 text-danger',
                   )}
                 >
                   {totalLostPaymentsCount}
@@ -1030,98 +1121,26 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               onClick={() => navigate('/handovers')}
               title="Открыть раздел «Передачки»"
               className={cn(
-                'order-2 h-9 rounded-[8px]',
-                handoversBadgeCount > 0 && 'border-purple-500/60 text-purple-300 hover:bg-purple-500/15',
+                'h-9',
+                handoversBadgeCount > 0 && 'border-accent/60 text-accent hover:bg-accent/15',
               )}
             >
               <ArrowRightLeft className="w-3.5 h-3.5" />
               Передачки
               {handoversBadgeCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums bg-purple-500/25 text-purple-200">
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums bg-accent/25 text-accent">
                   {handoversBadgeCount}
                 </span>
               )}
             </Button>
 
-            <select
-              aria-label="Аккаунт"
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              className="order-1 h-9 rounded-[8px] border border-border bg-surface px-2.5 text-[12px] text-text-primary"
-            >
-              <option value="">Все аккаунты</option>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Источник"
-              value={sourceId}
-              onChange={(e) => setSourceId(e.target.value)}
-              className="order-1 h-9 rounded-[8px] border border-border bg-surface px-2.5 text-[12px] text-text-primary"
-            >
-              <option value="">Все источники</option>
-              {sources.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Статус"
-              value={statusId}
-              onChange={(e) => setStatusId(e.target.value)}
-              className="order-1 h-9 rounded-[8px] border border-border bg-surface px-2.5 text-[12px] text-text-primary"
-            >
-              <option value="">Все статусы</option>
-              {statuses.map((st) => (
-                <option
-                  key={st.id}
-                  value={st.id}
-                  style={{ color: getDictOptionColor(st.color) }}
-                >
-                  ● {st.name}
-                </option>
-              ))}
-            </select>
-
-            {isManager && (
-              <>
-                {!ownOrders && <select
-                  aria-label="Сотрудник"
-              value={employeeId}
-                  onChange={(e) => { setEmployeeId(e.target.value); if (teamOrders && !e.target.value) setShiftScope('all'); }}
-                  className="order-1 h-9 rounded-[8px] border border-border bg-surface px-2.5 text-[12px] text-text-primary"
-                >
-                  <option value="">Все сотрудники</option>
-                  {(employees ?? []).filter((emp) => !teamOrders || emp.id !== currentEmployeeId).map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.displayName}
-                    </option>
-                  ))}
-                </select>}
-                <select
-                  aria-label="Смена"
-              value={shiftScope}
-                  onChange={(e) => setShiftScope(e.target.value as 'current' | 'all')}
-                  className="order-1 h-9 rounded-[8px] border border-border bg-surface px-2.5 text-[12px] text-text-primary"
-                >
-                  <option value="all">Все смены</option>
-                  {(!teamOrders || employeeId) && <option value="current">Текущая смена</option>}
-                </select>
-              </>
-            )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="sheet-view flex items-center gap-3">
             {isAdmin && (
               <div role="group" aria-label="Вид таблицы" className="hidden xl:flex items-center rounded-md border border-border bg-surface p-0.5 text-[11px]">
-                <button type="button" aria-pressed={adminCompactView} onClick={() => setAdminCompactView(true)} className={cn('rounded px-2.5 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', adminCompactView ? 'bg-elevated font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary')}>Кратко</button>
-                <button type="button" aria-pressed={!adminCompactView} onClick={() => setAdminCompactView(false)} className={cn('rounded px-2.5 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', !adminCompactView ? 'bg-elevated font-medium text-text-primary' : 'text-text-secondary hover:text-text-primary')}>Все поля</button>
+                <button type="button" aria-pressed={adminCompactView} onClick={() => setAdminCompactView(true)} className={cn('rounded px-2.5 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', adminCompactView ? 'tab-active font-bold text-text-primary' : 'text-text-secondary hover:text-text-primary')}>Кратко</button>
+                <button type="button" aria-pressed={!adminCompactView} onClick={() => setAdminCompactView(false)} className={cn('rounded px-2.5 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', !adminCompactView ? 'tab-active font-bold text-text-primary' : 'text-text-secondary hover:text-text-primary')}>Все поля</button>
               </div>
             )}
           <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
@@ -1134,19 +1153,19 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               <button
                 type="button"
                 onClick={() => void refetch()}
-                className="inline-flex items-center gap-1.5 text-rose-400 hover:underline"
+                className="inline-flex items-center gap-1.5 text-danger hover:underline"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
                 <span>Ошибка загрузки · Повторить</span>
               </button>
             ) : !syncConnected ? (
-              <span className="inline-flex items-center gap-1.5 text-amber-400">
+              <span className="inline-flex items-center gap-1.5 text-warning">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 <span>Нет связи / переподключение...</span>
               </span>
             ) : (
               <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-success" />
                 <span>Синхронизировано</span>
               </>
             )}
@@ -1155,18 +1174,26 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
         </div>
 
         {/* Основная интерактивная таблица в стиле финтех-терминала (адаптирована под ширину экрана) */}
-        <div className="flex-1 overflow-auto px-3 py-2.5 bg-bg">
+        <div className="sheet-rows flex-1 overflow-auto bg-bg">
           <div className={cn('space-y-2', isAdmin ? 'xl:hidden' : 'md:hidden')}>
             {isLoading ? <p className="p-4 text-sm text-text-muted">Загрузка заявок…</p> : orders.length === 0 ? <p className="p-4 text-sm text-text-muted">Заявок по выбранным фильтрам нет.</p> : orders.map((order) => (
-              <article key={order.id} className="rounded-[10px] border border-border bg-surface p-3">
+              <article key={order.id} className="rounded-lg border border-border bg-surface p-3">
                 <button type="button" onClick={() => openOrder(order.id, 'info')} className="w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded">
-                  <span className="flex items-start justify-between gap-2"><strong>Заявка №{visibleNumber(order)}</strong><span className="text-xs text-text-secondary">{order.statusName ?? 'Без статуса'}</span></span>
+                  <span className="flex items-start justify-between gap-2"><strong>Заявка №{visibleNumber(order)}</strong><span className={cn("rounded-full border px-2 py-0.5 text-xs", getDictBadgeClass(order.statusColor))}>{order.statusName ?? 'Без статуса'}</span></span>
                   <span className="mt-1 block break-all text-xs text-accent">{order.externalId || 'ID не указан'}</span>
                   {isManager && <span className="mt-1 block text-xs text-text-secondary">{order.employeeName}</span>}
                   <span className="mt-2 block break-words text-sm">{order.fullName || 'ФИО не указано'}</span>
-                  <span className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums"><span>Сумма {formatRub(order.rubAmount)}</span><span>Остаток {formatRub(order.remainingRub)}</span><span>Прибыль {formatUsdt(order.profitUsdt)}</span></span>
+                  <span className="mobile-totals">
+                    <span>Сумма<strong>{formatRub(order.rubAmount)}</strong></span>
+                    <span>Остаток<strong className={Number(order.remainingRub) > 0 ? 'text-warning' : 'text-success'}>{formatRub(order.remainingRub)}</strong></span>
+                    <span>Прибыль<strong>{formatUsdt(order.profitUsdt)}</strong></span>
+                  </span>
                 </button>
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <button type="button" onClick={() => openOrder(order.id, 'payments')}
+                    className="ml-auto order-last flex items-center gap-1.5 rounded-sm border border-border bg-elevated px-2 py-1 text-xs font-bold text-accent">
+                    <Receipt className="h-3 w-3" /> Чеки · {order.payments.length}
+                  </button>
                   {order.phone && (
                     <button type="button" onClick={() => copyField(order.phone!, 'Телефон')} className="inline-flex items-center gap-1 rounded py-1 text-xs text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${order.phone}`}>
                       <Copy className="h-3 w-3" />{order.phone}
@@ -1182,8 +1209,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             ))}
           </div>
           {isAdmin && adminCompactView && (
-            <div className="hidden xl:block rounded-[12px] border border-border bg-surface overflow-hidden">
-              <table className="w-full table-fixed border-collapse text-[12px]">
+            <div className="compact-orders hidden xl:block rounded-lg border border-border bg-surface overflow-x-auto">
+              <table className="data-grid w-full table-fixed border-collapse text-[12px]">
                 <colgroup>
                   <col style={{ width: '13%' }} /><col style={{ width: '16%' }} /><col style={{ width: '13%' }} />
                   <col style={{ width: '12%' }} /><col style={{ width: '12%' }} /><col style={{ width: '8%' }} />
@@ -1220,7 +1247,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                           <div className="mt-1 break-words text-[11px] text-text-secondary">{order.employeeName}</div>
                         </td>
                         <td className="px-2 py-3">
-                          <div className="break-words font-medium text-text-primary">{order.fullName || '—'}</div>
+                          <div className="break-words font-bold text-text-primary">{order.fullName || '—'}</div>
                           {order.phone && <button type="button" onClick={() => copyField(order.phone!, 'Телефон')} className="mt-1 block break-all text-left text-[11px] text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${order.phone}`}>{order.phone}</button>}
                           {order.bankName && <div className="mt-1 break-words text-[11px] text-text-muted">{order.bankName}</div>}
                         </td>
@@ -1235,20 +1262,20 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         </td>
                         <td className="break-words px-2 py-3 text-right tabular-nums">
                           <div className="text-text-secondary">{formatRub(order.paidRub)}</div>
-                          <div className={cn('mt-1 font-medium', Number(order.remainingRub) > 0 ? 'text-amber-400' : 'text-success')}>{formatRub(order.remainingRub)}</div>
+                          <div className={cn('mt-1 font-medium', Number(order.remainingRub) > 0 ? 'text-warning' : 'text-success')}>{formatRub(order.remainingRub)}</div>
                         </td>
                         <td className="break-words px-2 py-3 text-right tabular-nums">
-                          <span className={cn('font-medium', order.hasIncompleteCalculation ? 'text-amber-400' : Number(order.profitUsdt) < 0 ? 'text-danger' : 'text-text-primary')} title={order.hasIncompleteCalculation ? 'Расчёт неполон: проверьте площадку и коэффициент' : undefined}>
+                          <span className={cn('font-medium', order.hasIncompleteCalculation ? 'text-warning' : Number(order.profitUsdt) < 0 ? 'text-danger' : 'text-success')} title={order.hasIncompleteCalculation ? 'Расчёт неполон: проверьте площадку и коэффициент' : undefined}>
                             {order.hasIncompleteCalculation ? '⚠ ' : ''}{formatUsdt(order.profitUsdt).replace('USDT', '$')}
                           </span>
                         </td>
                         <td className="px-2 py-3"><span className={cn('inline-block max-w-full break-words rounded-md border px-1.5 py-1 text-[11px] font-medium', getDictBadgeClass(order.statusColor))}>{order.statusName || '—'}</span></td>
                         <td className="px-2 py-3 text-center">
-                          <button type="button" onClick={() => openOrder(order.id, 'payments')} className={cn('rounded-md border px-2 py-1 text-[11px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', lostCount > 0 ? 'border-rose-500 bg-rose-600 text-white' : 'border-border bg-elevated text-text-primary hover:bg-hover')} aria-label={`Открыть платежи заявки №${visibleNumber(order)}${lostCount ? `, потеряшек: ${lostCount}` : ''}`}>{order.payments.length}</button>
+                          <button type="button" onClick={() => openOrder(order.id, 'payments')} className={cn('receipt-count rounded-sm border px-2 py-1 text-[11px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent', lostCount > 0 ? 'border-danger bg-critical text-white' : 'border-border bg-elevated text-text-primary hover:bg-hover')} aria-label={`Открыть платежи заявки №${visibleNumber(order)}${lostCount ? `, потеряшек: ${lostCount}` : ''}`}>{order.payments.length}</button>
                         </td>
                         <td className="px-2 py-3 text-[11px] text-text-secondary">
                           {order.comment && <div className="line-clamp-3 break-words" title={order.comment}>{order.comment}</div>}
-                          {order.handoverComment && <div className="mt-1 line-clamp-3 break-words text-purple-300" title={order.handoverComment}>{order.handoverComment}</div>}
+                          {order.handoverComment && <div className="mt-1 line-clamp-3 break-words text-accent" title={order.handoverComment}>{order.handoverComment}</div>}
                           {!order.comment && !order.handoverComment && '—'}
                         </td>
                       </tr>
@@ -1258,8 +1285,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               </table>
             </div>
           )}
-          <div className={cn('rounded-[12px] border border-border bg-surface/75 overflow-x-auto', isAdmin ? (adminCompactView ? 'hidden' : 'hidden xl:block') : 'hidden md:block')}>
-          <table className="w-full min-w-[1480px] table-fixed border-collapse text-[12px]">
+          <div className={cn('order-grid rounded-lg border border-border bg-surface overflow-x-auto', isAdmin ? (adminCompactView ? 'hidden' : 'hidden xl:block') : 'hidden md:block')}>
+          <table className="data-grid full-orders w-full min-w-[1560px] table-fixed border-collapse text-[12px]">
             <thead className="sticky top-0 z-10 bg-elevated/95 border-b border-border text-[11px] font-medium text-text-secondary">
               <tr>
                 <th className="px-1 py-2 text-center w-[32px]" title={useGlobalNumber ? "Сквозной номер заявки" : "Номер заявки в смене"}>№</th>
@@ -1272,14 +1299,14 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 <th className="px-1 py-2 text-left w-[155px]">ФИО</th>
                 <th className="px-1 py-2 text-left w-[160px]">Комментарий</th>
                 <th className="px-1 py-2 text-left w-[88px]">Банк</th>
-                <th className="px-1 py-2 text-right w-[44px]">Курс</th>
+                <th className="px-1 py-2 text-right w-[66px]">Курс</th>
                 <th className="px-1 py-2 text-right w-[90px]">Сумма ₽</th>
                 <th className="px-1 py-2 text-right w-[72px]">USDT</th>
                 <th className="px-1 py-2 text-right w-[100px]">Ост.</th>
                 <th className="px-1 py-2 text-right w-[76px]">Приб. $</th>
-                <th className="px-1 py-2 text-left w-[94px]">Статус</th>
-                <th className="px-1 py-2 text-center w-[38px]">Изм.</th>
-                <th className="px-1.5 py-2 text-center w-[82px]">Платежи</th>
+                <th className="px-1 py-2 text-left w-[134px]">Статус</th>
+                <th className="px-1 py-2 text-center w-[46px]">Изм.</th>
+                <th className="px-1.5 py-2 text-center w-[90px]">Платежи</th>
               </tr>
             </thead>
             <tbody>
@@ -1353,7 +1380,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       )}
                       <td className="px-0.5 py-2">
                         <div className="flex items-center gap-1 min-w-0">
-                          <Wallet className="w-3 h-3 text-amber-400 shrink-0" />
+                          <Wallet className="w-3 h-3 text-warning shrink-0" />
                           <select
                             disabled={readOnlyOrder}
                             aria-label="Аккаунт заявки"
@@ -1364,7 +1391,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                 patch: { accountId: e.target.value || null },
                               })
                             }
-                            className="w-full min-w-0 truncate h-[26px] rounded-[6px] bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
+                            className="w-full min-w-0 truncate h-[26px] rounded-md bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
                           >
                             <option value="">—</option>
                             {accounts.map((a) => (
@@ -1377,7 +1404,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                       <td className="px-0.5 py-2">
                         <div className="flex items-center gap-1 min-w-0">
-                          <Send className="w-3 h-3 text-sky-400 shrink-0" />
+                          <Send className="w-3 h-3 text-info shrink-0" />
                           <select
                             disabled={readOnlyOrder}
                             aria-label="Источник заявки"
@@ -1388,7 +1415,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                 patch: { sourceId: e.target.value || null },
                               })
                             }
-                            className="w-full min-w-0 truncate h-[26px] rounded-[6px] bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
+                            className="w-full min-w-0 truncate h-[26px] rounded-md bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
                           >
                             <option value="">—</option>
                             {sources.map((s) => (
@@ -1459,7 +1486,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                 });
                                 setOpenPhonesOrderId(order.id);
                               }}
-                              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[5px] border border-accent/30 bg-accent/10 text-accent text-[10px] font-semibold hover:bg-accent/20 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+                              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-accent/30 bg-accent/10 text-accent text-[10px] font-semibold hover:bg-accent/20 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
                               title="Показать все номера и ФИО"
                             >
                               +{order.phones.length - 1}
@@ -1491,7 +1518,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               </div>
                             )}
                             {order.handoverComment && (
-                              <div className="line-clamp-2 break-words rounded-[4px] bg-purple-500/12 px-1.5 py-0.5 text-[12px] leading-5 text-purple-200" title={order.handoverComment}>
+                              <div className="line-clamp-2 break-words rounded-sm bg-accent/12 px-1.5 py-0.5 text-[12px] leading-5 text-accent" title={order.handoverComment}>
                                 Передача: {order.handoverComment}
                               </div>
                             )}
@@ -1517,7 +1544,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                 },
                               });
                             }}
-                            className="w-full min-w-0 truncate h-[26px] rounded-[6px] bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
+                            className="w-full min-w-0 truncate h-[26px] rounded-md bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
                           >
                             <option value="">—</option>
                             {banks.map((b) => (
@@ -1574,7 +1601,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       <td
                         className={cn(
                           'px-1 py-1 text-right tabular-nums text-[11px] font-medium truncate',
-                          remaining > 0 ? 'text-amber-400' : 'text-emerald-400',
+                          remaining > 0 ? 'text-warning' : 'text-success',
                         )}
                         title={`${remaining.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽`}
                       >
@@ -1584,11 +1611,11 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         className={cn(
                           'px-1 py-1 text-right tabular-nums text-[11px] font-semibold truncate',
                           order.hasIncompleteCalculation
-                            ? 'text-amber-400'
+                            ? 'text-warning'
                             : Number(order.profitUsdt) > 0
-                              ? 'text-emerald-400'
+                              ? 'text-success'
                               : Number(order.profitUsdt) < 0
-                                ? 'text-rose-400'
+                                ? 'text-danger'
                                 : 'text-text-muted',
                         )}
                         title={
@@ -1636,10 +1663,12 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                             <button
                               type="button"
                               onClick={() => toggleOrderPayments(order.id)}
+                              aria-expanded={isPaymentsExpanded}
+                              aria-label={'Чеки заявки №' + visibleNumber(order) + ' · ' + order.payments.length}
                               className={cn(
-                                'workspace-press flex-1 h-[26px] px-1.5 rounded-[6px] border text-[11px] font-medium flex items-center justify-center gap-0.5 transition-colors tabular-nums',
+                                'workspace-press flex-1 h-[26px] px-1 rounded-md border text-[11px] font-medium flex items-center justify-center gap-0.5 transition-colors tabular-nums',
                                 hasLost
-                                  ? 'border-rose-500 bg-rose-600 text-white hover:bg-rose-500 font-semibold'
+                                  ? 'border-danger bg-critical text-white hover:brightness-110 font-semibold'
                                   : isPaymentsExpanded
                                     ? 'border-accent/60 bg-accent/15 text-accent'
                                     : 'border-border bg-elevated/70 text-text-primary hover:bg-hover',
@@ -1655,12 +1684,12 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               ) : (
                                 <ChevronRight className="w-3 h-3 shrink-0" />
                               )}
-                              <span>{order.payments.length} чек</span>
+                              <Receipt className="h-3 w-3 shrink-0" /><span className="font-bold">{order.payments.length}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => openOrder(order.id, 'payments')}
-                              className="w-[24px] h-[26px] shrink-0 rounded-[6px] border border-border/70 bg-elevated/60 hover:bg-hover hover:border-accent/60 text-text-muted hover:text-accent flex items-center justify-center"
+                              className="w-[24px] h-[26px] shrink-0 rounded-md border border-border/70 bg-elevated/60 hover:bg-hover hover:border-accent/60 text-text-muted hover:text-accent flex items-center justify-center"
                               title="Добавить или изменить платежи"
                             >
                               <Plus className="w-3 h-3" />
@@ -1674,7 +1703,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               setExpandedPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }));
                               setAddingPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }));
                             }}
-                            className="workspace-press w-full h-[28px] rounded-[6px] border border-border bg-elevated text-[11px] font-medium text-accent hover:bg-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="workspace-press w-full h-[28px] rounded-md border border-border bg-elevated text-[11px] font-medium text-accent hover:bg-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             + Чек
                           </button>
@@ -1684,7 +1713,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                     {(isPaymentsExpanded && (order.payments.length > 0 || addingPaymentOrderIds[order.id])) && (
                       <tr className="bg-elevated border-b border-border">
                         <td colSpan={tableColCount} className="px-3 sm:px-5 py-3">
-                          <div className="workspace-payment-enter sticky left-0 w-[calc(100vw-var(--sidebar-width)-3rem)] max-w-full space-y-2">
+                          <div className="workspace-payment-enter inline-receipts sticky left-0 max-w-full space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[12px] font-medium text-text-secondary tabular-nums">
                                 Чеки №{visibleNumber(order)} · Оплачено: {formatRub(order.paidRub)} · Остаток: {formatRub(order.remainingRub)}
@@ -1696,7 +1725,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                     onClick={() =>
                                       setAddingPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }))
                                     }
-                                    className="h-[24px] px-2.5 rounded-[6px] border border-accent/50 bg-accent/10 text-accent text-[11px] font-medium hover:bg-accent/20"
+                                    className="h-[24px] px-2.5 rounded-md border border-accent/50 bg-accent/10 text-accent text-[11px] font-medium hover:bg-accent/20"
                                   >
                                     + Добавить чек
                                   </button>
@@ -1704,7 +1733,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                 <button
                                   type="button"
                                   onClick={() => openOrder(order.id, 'payments')}
-                                  className="h-[24px] px-2 rounded-[6px] border border-border text-text-secondary hover:text-text-primary text-[11px]"
+                                  className="h-[24px] px-2 rounded-md border border-border text-text-secondary hover:text-text-primary text-[11px]"
                                 >
                                   Полная карточка
                                 </button>
@@ -1714,7 +1743,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                     setAddingPaymentOrderIds((prev) => ({ ...prev, [order.id]: false }));
                                     toggleOrderPayments(order.id);
                                   }}
-                                  className="h-[24px] px-2 rounded-[6px] border border-border text-text-muted hover:text-text-primary text-[11px]"
+                                  className="h-[24px] px-2 rounded-md border border-border text-text-muted hover:text-text-primary text-[11px]"
                                 >
                                   Свернуть
                                 </button>
@@ -1810,7 +1839,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           </table>
           </div>
         </div>
-        <div className="shrink-0 flex items-center justify-between gap-3 border-t border-border bg-surface px-4 py-2 text-[12px] text-text-secondary">
+        <div className="sheet-pager shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-4 py-2 text-[12px] text-text-secondary">
           <span className="tabular-nums">
             {sheetData?.totalItems
               ? `Показано ${(page - 1) * 50 + 1}–${Math.min(page * 50, sheetData.totalItems)} из ${sheetData.totalItems}`
@@ -1820,7 +1849,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             <Button size="sm" variant="secondary" disabled={page <= 1 || isFetching} onClick={() => setPage((value) => value - 1)}>
               Назад
             </Button>
-            <span className="min-w-[70px] text-center tabular-nums">{page} / {totalPages}</span>
+            <span className="min-w-[44px] md:min-w-[70px] text-center tabular-nums">{page} / {totalPages}</span>
             <Button size="sm" variant="secondary" disabled={page >= totalPages || isFetching} onClick={() => setPage((value) => value + 1)}>
               Далее
             </Button>
@@ -1833,7 +1862,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           data-phone-menu="panel"
           role="region"
           aria-label={`Номера и ФИО заявки ${visibleNumber(openPhoneOrder)}`}
-          className="fixed z-[80] w-[320px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[10px] border border-border bg-surface shadow-[0_14px_36px_rgba(0,0,0,0.38)]"
+          className="fixed z-[80] w-[320px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-border bg-surface shadow-[0_14px_36px_rgba(0,0,0,0.38)]"
           style={{ top: phoneMenuPosition.top, left: phoneMenuPosition.left }}
         >
           <div className="flex items-center justify-between gap-2 border-b border-border bg-elevated/70 px-3 py-2">
@@ -1847,20 +1876,20 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 setOpenPhonesOrderId(null);
                 openOrder(openPhoneOrder.id, 'info');
               }}
-              className="shrink-0 rounded-[5px] px-1.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+              className="shrink-0 rounded-sm px-1.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
             >
               Изменить
             </button>
           </div>
           <div className="max-h-[280px] space-y-1 overflow-y-auto p-1.5">
             {openPhoneOrder.phones.map((phone, index) => (
-              <div key={phone.id} className="rounded-[7px] border border-border/70 bg-bg/70 px-2 py-1.5">
+              <div key={phone.id} className="rounded-md border border-border/70 bg-bg/70 px-2 py-1.5">
                 <div className="flex items-center gap-2">
                   <span className="w-4 shrink-0 text-[10px] tabular-nums text-text-muted">{index + 1}</span>
                   <button
                     type="button"
                     onClick={() => copyField(phone.phone, 'Телефон')}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[4px] px-1 py-0.5 text-left text-[12px] font-semibold tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+                    className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-sm px-1 py-0.5 text-left text-[12px] font-semibold tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
                     title="Скопировать телефон"
                   >
                     <span className="truncate">{phone.phone}</span>
@@ -1875,7 +1904,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       <button
                         type="button"
                         onClick={() => copyField(phone.fullName!, 'ФИО')}
-                        className="min-w-0 truncate rounded-[4px] px-0.5 text-left text-text-secondary hover:bg-hover hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
+                        className="min-w-0 truncate rounded-sm px-0.5 text-left text-text-secondary hover:bg-hover hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
                         title={`${phone.fullName} · Скопировать ФИО`}
                       >
                         {phone.fullName}
@@ -1891,7 +1920,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       )}
 
       {selectedOrder && (
-        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 text-text-primary">Загрузка заявки...</div>}><SheetOrderPanel
+        <Suspense fallback={<div role="status" className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/40 text-text-primary">Загрузка заявки...</div>}><SheetOrderPanel
           key={selectedOrder.id}
           order={selectedOrder}
           initialTab={panelInitialTab}
@@ -1927,8 +1956,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             <h4 className="text-[12px] font-semibold text-text-primary mb-2">
               Площадки / мерчи (укрупнённые группы СПР)
             </h4>
-            <div className="rounded-[8px] border border-border overflow-hidden">
-              <table className="w-full text-[12px]">
+            <div className="rounded-lg border border-border overflow-x-auto">
+              <table className="data-grid w-full text-[12px]">
                 <thead className="bg-elevated/70 border-b border-border text-[11px] text-text-muted">
                   <tr>
                     <th className="px-3 py-2 text-left">Площадка (группа)</th>
@@ -1950,7 +1979,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         <td className="px-3 py-2 font-medium text-text-primary">{m.groupName}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{m.checksCount}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{m.turnoverUsdt} $</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-semibold text-emerald-400">
+                        <td className="px-3 py-2 text-right tabular-nums font-semibold text-success">
                           {m.profitShareUsdt} $
                         </td>
                       </tr>
@@ -1965,8 +1994,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             <h4 className="text-[12px] font-semibold text-text-primary mb-2">
               Источники и постоянники (прибыль с постов: {summary?.postsProfitUsdt ?? '0.00'} $)
             </h4>
-            <div className="rounded-[8px] border border-border overflow-x-auto">
-              <table className="w-full text-[12px]">
+            <div className="rounded-lg border border-border overflow-x-auto">
+              <table className="data-grid w-full text-[12px]">
                 <thead className="bg-elevated/70 border-b border-border text-[11px] text-text-muted">
                   <tr>
                     <th className="px-3 py-2 text-left">Источник</th>
@@ -1992,7 +2021,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums">{s.turnoverUsdt} $</td>
                       <td className="px-3 py-2 text-right tabular-nums text-accent font-medium">{s.profitUsdt} $</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-emerald-400">{s.personalProfitUsdt} $</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-success">{s.personalProfitUsdt} $</td>
                       <td className="px-3 py-2 text-right tabular-nums">{s.spreadPercent}%</td>
                       <td className="px-3 py-2 text-right tabular-nums text-text-muted">{s.turnoverSharePercent}%</td>
                       <td className="px-3 py-2 text-right tabular-nums text-text-muted">{s.profitSharePercent}%</td>
