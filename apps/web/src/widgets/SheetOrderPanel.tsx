@@ -19,7 +19,7 @@ import {
 import { api, ApiError } from '../shared/api/client';
 import { getDictBadgeClass, getDictOptionColor } from '../shared/lib/colors';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
-import { Button, Input, cn } from '../shared/ui/primitives';
+import { Button, CopyButton, Input, cn } from '../shared/ui/primitives';
 import { LostCaseModal, LostCasePreviewInfo } from './LostCaseModal';
 
 interface SheetOrderPanelProps {
@@ -404,6 +404,12 @@ export function SheetOrderPanel({
             )}
           </div>
           <div className="text-[11px] text-text-muted flex items-center gap-1.5 flex-wrap">
+            {order.internalId && (
+              <span className="inline-flex items-center gap-0.5">
+                Внутренний ID <span className="font-mono text-text-secondary">{order.internalId}</span>
+                <CopyButton value={order.internalId} />
+              </span>
+            )}
             <span>{order.employeeName}</span>
             <span>· обновлено {formatDateTime(order.updatedAt)}</span>
             {order.handoverState === 'CLAIMED' && order.handoverFromEmployeeName && (
@@ -570,7 +576,7 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Статус</label>
-              <select aria-label="Статус"
+              <select aria-label="Статус" disabled={order.handoverState === 'TRANSFERRED'}
                 value={order.statusId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ statusId: e.target.value || null })}
                 className={cn(
@@ -832,7 +838,7 @@ export function SheetOrderPanel({
         </div>
 
         {/* Передача заявки другому сотруднику */}
-        {order.handoverState !== 'OPEN' && order.handoverState !== 'ASSIGNED' && (
+        {!['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(order.handoverState ?? '') && (
           <div className="pt-2 border-t border-border space-y-2">
             {!handoverOpen ? (
               <Button

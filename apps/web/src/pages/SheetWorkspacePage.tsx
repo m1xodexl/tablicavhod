@@ -590,16 +590,19 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
     enabled: isManager,
   });
 
+  const internalLookup = isManager && /^VH-\d{1,10}$/i.test(debouncedSearch.trim());
   const params = new URLSearchParams();
-  params.set('shiftId', shiftScope);
+  params.set('shiftId', internalLookup ? 'all' : shiftScope);
   if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
-  if (sourceId) params.set('sourceId', sourceId);
-  if (statusId) params.set('statusId', statusId);
-  if (accountId) params.set('accountId', accountId);
-  if (ownOrders && currentEmployeeId) params.set('employeeId', currentEmployeeId);
-  else if (isManager && employeeId) params.set('employeeId', employeeId);
-  if (teamOrders) params.set('excludeSelf', 'true');
-  if (onlyLost) params.set('onlyLost', 'true');
+  if (!internalLookup) {
+    if (sourceId) params.set('sourceId', sourceId);
+    if (statusId) params.set('statusId', statusId);
+    if (accountId) params.set('accountId', accountId);
+    if (ownOrders && currentEmployeeId) params.set('employeeId', currentEmployeeId);
+    else if (isManager && employeeId) params.set('employeeId', employeeId);
+    if (teamOrders) params.set('excludeSelf', 'true');
+    if (onlyLost) params.set('onlyLost', 'true');
+  }
   const listParams = new URLSearchParams(params);
   listParams.set('page', String(page));
   listParams.set('pageSize', '50');
@@ -749,6 +752,10 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const allOrders = sheetData?.items ?? [];
   const totalLostPaymentsCount = sheetData?.summary.lostPaymentsCount ?? 0;
   const orders = allOrders;
+  // Переданный остаток виден в каждой предыдущей строке одной цепочки.
+  const currentParts = internalLookup ? orders.filter(o => o.handoverState !== 'TRANSFERRED') : [];
+  const currentPart = currentParts.length === 1 && orders.length === sheetData?.totalItems
+    ? currentParts[0] : undefined;
   const openPhoneOrder = orders.find((item) => item.id === openPhonesOrderId);
   const summary = sheetData?.summary;
   const selectedOrder = selectedOrderDetail ?? allOrders.find((o) => o.id === selectedOrderId) ?? null;
@@ -802,12 +809,16 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             <div className="metric">
               <Clock className="metric-icon text-warning" />
               <div className="metric-content">
-                <div className="text-[11px] font-medium text-text-secondary leading-tight">Нерелиз ($)</div>
+                <div className="text-[11px] font-medium text-text-secondary leading-tight">{internalLookup ? 'Текущий остаток' : 'Нерелиз ($)'}</div>
                 <div className="mt-1 text-[19px] font-semibold tracking-tight tabular-nums text-text-primary">
-                  {isLoading ? '—' : formatUsdt(summary?.unreleasedUsdt ?? 0).replace('USDT', '$')}
+                  {isLoading ? '—' : internalLookup
+                    ? (currentPart ? formatRub(currentPart.remainingRub) : '—')
+                    : formatUsdt(summary?.unreleasedUsdt ?? 0).replace('USDT', '$')}
                 </div>
                 <div className="mt-0.5 text-[11px] text-warning tabular-nums">
-                  {isLoading ? 'Загрузка...' : `Остаток: ${formatRub(summary?.totalRemainingRub ?? '0')}`}
+                  {isLoading ? 'Загрузка...' : internalLookup
+                    ? (currentPart?.employeeName ?? (orders.length ? 'Проверьте строки заявки' : 'Нет заявок'))
+                    : `Остаток: ${formatRub(summary?.totalRemainingRub ?? '0')}`}
                 </div>
               </div>
             </div>
@@ -896,7 +907,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 aria-label="Поиск заявок"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Поиск: №, ID, ФИО, тел..."
+                placeholder={isManager ? 'Поиск по ID, VH-…, ФИО, тел.' : 'Поиск: №, ID, ФИО, тел...'}
+                title={isManager ? 'Вставьте внутренний ID вида VH-100001, чтобы найти все части заявки за все смены' : undefined}
                 className="h-9 pl-8 text-[12px] bg-surface"
               />
             </div>
@@ -1175,13 +1187,18 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           </div>
         </div>
 
+        {internalLookup && (
+          <div className="px-4 py-1.5 text-xs text-text-secondary" role="status">
+            Внутренний ID <strong className="font-mono">{debouncedSearch.trim().toUpperCase()}</strong> · Все сотрудники и смены. Другие фильтры временно отключены.
+          </div>
+        )}
         {/* Основная интерактивная таблица в стиле финтех-терминала (адаптирована под ширину экрана) */}
         <div className="sheet-rows flex-1 overflow-auto bg-bg">
           <div className="space-y-2 lg:hidden">
             {isLoading ? <p className="p-4 text-sm text-text-muted">Загрузка заявок…</p> : orders.length === 0 ? <p className="p-4 text-sm text-text-muted">Заявок по выбранным фильтрам нет.</p> : orders.map((order) => (
               <article key={order.id} className="rounded-lg border border-border bg-surface p-3">
                 <button type="button" onClick={() => openOrder(order.id, 'info')} className="w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded">
-                  <span className="flex items-start justify-between gap-2"><strong>Заявка №{visibleNumber(order)}</strong><span className={cn("rounded-full border px-2 py-0.5 text-xs", getDictBadgeClass(order.statusColor))}>{order.statusName ?? 'Без статуса'}</span></span>
+                  <span className="flex items-start justify-between gap-2"><strong>Заявка №{visibleNumber(order)}{order.internalId && <span className="block font-mono text-[11px] font-normal text-text-muted">{order.internalId}</span>}</strong><span className={cn("rounded-full border px-2 py-0.5 text-xs", getDictBadgeClass(order.statusColor))}>{order.statusName ?? 'Без статуса'}</span></span>
                   <OrderElapsed order={order} /><span className="mt-1 block break-all text-xs text-accent">{order.externalId || 'ID не указан'}</span>
                   {isManager && <span className="mt-1 block text-xs text-text-secondary">{order.employeeName}</span>}
                   <span className="mt-2 block break-words text-sm">{order.fullName || 'ФИО не указано'}</span>
@@ -1637,7 +1654,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                       <td data-field="status" className="px-0.5 py-2">
                         <select
-                            disabled={readOnlyOrder}
+                            disabled={readOnlyOrder || order.handoverState === 'TRANSFERRED'}
                           aria-label="Статус заявки"
                           title={order.statusName ?? undefined}
                             value={order.statusId ?? ''}

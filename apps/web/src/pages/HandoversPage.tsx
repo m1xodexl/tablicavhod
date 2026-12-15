@@ -371,7 +371,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                         <td className="py-2.5 px-3">
                           <div className="font-semibold text-text-primary">
                             №{o.dailyNumber}{' '}
-                            <span className="text-[11px] text-text-muted">(#{o.orderNumber})</span>
+                            <span className="text-[11px] text-text-muted">{o.internalId ?? ('#' + o.orderNumber)}</span>
                           </div>
                           {o.externalId && (
                             <div className="text-[11px] font-mono text-accent">{o.externalId}</div>
@@ -456,8 +456,9 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                 (!o.handoverState && (o.statusWorkflowName ?? o.statusName ?? '').toLowerCase().includes('передача'));
               const isAssigned = o.handoverState === 'ASSIGNED';
               const isClaimed = o.handoverState === 'CLAIMED';
+              const alreadyHandled = o.employeeId === employeeId || o.alreadyHandled;
               const canClaim =
-                !isClaimed &&
+                !isClaimed && !alreadyHandled &&
                 (isOpen ||
                   isManager ||
                   (isAssigned && o.handoverTargetEmployeeId === employeeId));
@@ -485,7 +486,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                         className="text-[13px] font-semibold text-text-primary hover:underline"
                       >
                         Заявка №{o.dailyNumber}
-                        <span className="ml-1.5 text-[11px] text-text-muted">(#{o.orderNumber})</span>
+                        <span className="ml-1.5 text-[11px] text-text-muted">{o.internalId ?? ('#' + o.orderNumber)}</span>
                       </button>
                       {o.externalId && (
                         <span className="font-mono text-[11px] text-accent bg-accent/10 px-1.5 py-0.5 rounded">
@@ -494,7 +495,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                       )}
                       {isOpen && (
                         <span className="rounded bg-accent/20 border border-accent/40 px-1.5 py-0.5 text-[10.5px] font-medium text-accent">
-                          Оформлена передача (доступна всем)
+                          Открытая передача
                         </span>
                       )}
                       {isAssigned && (
@@ -553,7 +554,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                           className="h-8 rounded-sm border border-border bg-surface px-2 text-[12px] text-text-primary"
                         >
                           <option value="">— Назначить сотруднику —</option>
-                          {employees.map((emp) => (
+                          {employees.filter(emp => emp.id !== o.employeeId && !o.previousEmployeeIds?.includes(emp.id)).map((emp) => (
                             <option key={emp.id} value={emp.id}>
                               {emp.displayName}
                             </option>
@@ -564,6 +565,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                           variant="secondary"
                           disabled={
                             assignMut.isPending ||
+                            o.previousEmployeeIds?.includes(assignTargets[o.id] ?? o.handoverTargetEmployeeId ?? '') ||
                             !(assignTargets[o.id] ?? o.handoverTargetEmployeeId)
                           }
                           onClick={() => {
@@ -578,6 +580,11 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                       </div>
                     )}
 
+                    {!isClaimed && alreadyHandled && (
+                      <span className="max-w-[240px] text-[12px] leading-5 text-text-secondary">
+                        {o.employeeId === employeeId ? 'Ваша передача. Ожидает другого сотрудника.' : 'Эта заявка уже была у вас.'}
+                      </span>
+                    )}
                     {canClaim && (
                       <Button
                         size="sm"

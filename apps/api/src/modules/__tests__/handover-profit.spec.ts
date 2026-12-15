@@ -7,7 +7,7 @@ const recipient = { employeeId: 'recipient', role: 'EMPLOYEE' } as const;
 function setup() {
   const now = new Date();
   const source = {
-    id: 'original', employeeId: sender.employeeId, shiftId: 'first', shift: { status: 'WORKING' },
+    id: 'original', internalId: 100123, employeeId: sender.employeeId, shiftId: 'first', shift: { status: 'WORKING' },
     status: { workflowName: 'Релиз' }, handoverState: null, createdAt: now, updatedAt: now,
     rubAmount: '50000', rate: '100', usdtAmount: '500', paidRub: '20000', remainingRub: '30000',
     profitUsdt: '310', profitRub: '31000', personalProfitUsdt: '62', appliedPersonalProfitPercent: '20',
@@ -15,7 +15,9 @@ function setup() {
   };
   const db = {
     $queryRaw: async () => [{ status: 'WORKING', startedAt: now }],
+    deletedSheetItem: { findFirst: vi.fn().mockResolvedValue(null) },
     sheetOrder: {
+      findFirst: vi.fn().mockResolvedValue(null),
       findUnique: async () => source,
       update: async ({ data }: any) => Object.assign(source, data),
       aggregate: async () => ({ _max: { dailyNumber: 1 } }),
@@ -29,7 +31,7 @@ function setup() {
     systemSettings: { findFirst: async () => null },
     $transaction: (fn: any) => fn(db),
   };
-  return { source, service: new SheetOrdersService(db as any, { log: vi.fn() } as any) };
+  return { db, source, service: new SheetOrdersService(db as any, { log: vi.fn() } as any) };
 }
 
 describe('Прибыль при передаче остатка', () => {
@@ -52,10 +54,38 @@ describe('Прибыль при передаче остатка', () => {
     expect(source).toMatchObject({ ...expected, paidRub: '20000.00', handoverState: 'TRANSFERRED' });
     expect(source.payments).toHaveLength(1);
     expect(order).toMatchObject({
-      id: 'new', employeeId: recipient.employeeId, shiftId: 'second', statusId: 'Нерелиз',
+      id: 'new', internalId: 'VH-100123', employeeId: recipient.employeeId, shiftId: 'second', statusId: 'Нерелиз',
       rubAmount: '30000.00', paidRub: '0.00', remainingRub: '30000.00', payments: [],
       profitUsdt: '0.0000', profitRub: '0.00', personalProfitUsdt: '0.0000',
     });
     await expect(service.claimHandover(recipient as any, source.id)).rejects.toThrow('уже забрал');
+  });
+
+  it('не создаёт копию у отправителя ни в своей, ни в следующей смене', async () => {
+    const { source, service, db } = setup();
+    await service.initiateHandover(sender as any, source.id, {});
+    const original = JSON.stringify(source);
+    for (const id of ['first', 'second']) {
+      db.shift.findFirst = async () => ({ id, shiftPeriod: 'EVENING' });
+      await expect(service.claimHandover(sender as any, source.id)).rejects.toThrow('свою передачку');
+      expect(JSON.stringify(source)).toBe(original);
+    }
+    await expect(service.assignHandover({role:'TEAM_LEAD'} as any, source.id, {targetEmployeeId: sender.employeeId})).rejects.toThrow('свою передачку');
+  });
+
+  it.each(['sheetOrder', 'deletedSheetItem'] as const)('не возвращает цепочку предыдущему сотруднику (%s)', async table => {
+    const { source, service, db } = setup();
+    await service.initiateHandover(sender as any, source.id, {});
+    db[table].findFirst.mockResolvedValue({id:'older'});
+    await expect(service.claimHandover(recipient as any, source.id)).rejects.toThrow('VH-100123');
+    expect(source.handoverState).toBe('OPEN');
+  });
+
+  it('не допускает повторную передачу уже выданного остатка', async () => {
+    const { source, service } = setup();
+    await service.initiateHandover(sender as any, source.id, {});
+    await service.claimHandover(recipient as any, source.id);
+    await expect(service.initiateHandover(sender as any, source.id, {})).rejects.toThrow('уже передан');
+    await expect(service.assignHandover({role:'ADMIN'} as any,source.id,{targetEmployeeId:'other'})).rejects.toThrow('уже передан');
   });
 });

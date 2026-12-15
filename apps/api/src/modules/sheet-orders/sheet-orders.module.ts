@@ -179,6 +179,7 @@ function mapOrder(row: any, empNameMap?: Map<string, string>): SheetOrderDto {
   return {
     id: row.id,
     orderNumber: row.orderNumber,
+    internalId: row.internalId ? `VH-${row.internalId}` : undefined,
     dailyDate: row.dailyDate,
     dailyNumber: row.dailyNumber,
     externalId: row.externalId ?? null,
@@ -762,8 +763,12 @@ export class SheetOrdersService {
     if (query.search?.trim()) {
       const q = query.search.trim();
       const numQ = Number(q);
-      where.OR = [
-        ...(Number.isInteger(numQ) && numQ > 0 ? [{ orderNumber: numQ }, { dailyNumber: numQ }] : []),
+      const numeric = Number.isInteger(numQ) && numQ > 0 && numQ <= 2147483647;
+      const manager = auth.role !== EmployeeRole.EMPLOYEE;
+      const exact = manager && /^VH-\d{1,10}$/i.test(q) ? Number(q.slice(3)) : null;
+      where.OR = exact !== null ? [{ internalId: exact <= 2147483647 ? exact : -1 }] : [
+        ...(numeric ? [{ orderNumber: numQ }, { dailyNumber: numQ }] : []),
+        ...(numeric && manager ? [{ internalId: numQ }] : []),
         { externalId: { contains: q, mode: 'insensitive' } },
         { accountName: { contains: q, mode: 'insensitive' } },
         { telegram: { contains: q, mode: 'insensitive' } },
@@ -1108,15 +1113,20 @@ export class SheetOrdersService {
         ? await this.prisma.orderStatusConfig.findUnique({ where: { id: body.statusId } })
         : null;
       const isHandoverStatus = (nextStatusObj?.workflowName ?? nextStatusObj?.name ?? '').toLowerCase().includes('передача');
+      if (existing.handoverState === 'TRANSFERRED') {
+        throw new ConflictException('Заявка уже передана. Менять её статус нельзя.');
+      }
       if (isHandoverStatus && existing.handoverState !== 'ASSIGNED') {
         handoverPatch = {
           handoverState: 'OPEN',
-          handoverFromEmployeeId: existing.handoverFromEmployeeId ?? existing.employeeId,
-          handoverFromShiftId: existing.handoverFromShiftId ?? existing.shiftId,
-          handoverInitiatedAt: existing.handoverInitiatedAt ?? new Date(),
+          handoverFromEmployeeId: existing.employeeId,
+          handoverFromShiftId: existing.shiftId,
+          handoverTargetEmployeeId: null,
+          handoverAssignedById: null,
+          handoverInitiatedAt: new Date(),
           handoverClaimedAt: null,
-          handoverInitialRemainingRub: existing.handoverInitialRemainingRub ?? existing.remainingRub,
-          handoverInitialPaidRub: existing.handoverInitialPaidRub ?? existing.paidRub,
+          handoverInitialRemainingRub: existing.remainingRub,
+          handoverInitialPaidRub: existing.paidRub,
         };
         broadcastHandover = true;
       } else if (!isHandoverStatus && (existing.handoverState === 'OPEN' || existing.handoverState === 'ASSIGNED')) {
@@ -1129,6 +1139,14 @@ export class SheetOrdersService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (body.statusId !== undefined && body.statusId !== existing.statusId) {
+        const [current] = await tx.$queryRaw<Array<{ state: string | null; status: string | null }>>`
+          SELECT handover_state AS state, status_id AS status FROM sheet_orders WHERE id = ${id}::uuid FOR UPDATE
+        `;
+        if (!current || current.state !== existing.handoverState || current.status !== existing.statusId) {
+          throw new ConflictException('Заявка уже изменилась. Обновите таблицу.');
+        }
+      }
       // Поля основной строки и первого номера описывают одного получателя.
       if (body.phone !== undefined || body.fullName !== undefined || bankUpdate !== null) {
         const firstPhone = existing.phones[0];
@@ -1244,7 +1262,7 @@ export class SheetOrdersService {
       this.assertOrderEditable(auth, row);
       const { shift: _shift, ...payload } = row;
       await tx.deletedSheetItem.create({ data: {
-        kind: 'ORDER', employeeId: row.employeeId, shiftId: row.shiftId, orderId: id,
+        kind: 'ORDER', internalId: row.internalId, employeeId: row.employeeId, shiftId: row.shiftId, orderId: id,
         orderNumber: row.orderNumber, amount: row.rubAmount, payload: JSON.parse(JSON.stringify(payload)),
       } });
       await tx.sheetOrder.delete({ where: { id } });
@@ -1761,6 +1779,20 @@ export class SheetOrdersService {
     return { restored: true };
   }
 
+  private async assertNewRecipient(
+    tx: Prisma.TransactionClient,
+    order: { employeeId: string; internalId: number },
+    targetId: string,
+  ) {
+    if (order.employeeId === targetId) {
+      throw new ConflictException('Нельзя забрать свою передачку. Чтобы отменить передачу, верните статус «Нерелиз».');
+    }
+    const where = { internalId: order.internalId, employeeId: targetId };
+    const previous = await tx.sheetOrder.findFirst({ where, select: { id: true } })
+      ?? await tx.deletedSheetItem.findFirst({ where: { ...where, kind: 'ORDER' }, select: { id: true } });
+    if (previous) throw new ConflictException(`Заявка VH-${order.internalId} уже была у этого сотрудника. Выберите другого получателя.`);
+  }
+
   async listHandovers(auth: AuthenticatedContext, includeClaimed = false) {
     const isManager = (auth.role === EmployeeRole.ADMIN || auth.role === EmployeeRole.TECH_ADMIN) || auth.role === EmployeeRole.TEAM_LEAD;
     const states = includeClaimed && isManager ? ['OPEN', 'ASSIGNED', 'CLAIMED'] : ['OPEN', 'ASSIGNED'];
@@ -1795,9 +1827,26 @@ export class SheetOrdersService {
       orderBy: [{ handoverInitiatedAt: 'desc' }, { updatedAt: 'desc' }],
     });
 
-    const empNameMap = await this.resolveHandoverEmployeeNames(rows);
+    const internalIds = [...new Set(rows.map(r => r.internalId))];
+    const owners = new Map<number, Set<string>>();
+    const scope = { internalId: { in: internalIds }, ...(!isManager ? { employeeId: auth.employeeId } : {}) };
+    const select = { internalId: true, employeeId: true } as const;
+    const [empNameMap, live, deleted] = await Promise.all([
+      this.resolveHandoverEmployeeNames(rows),
+      rows.length ? this.prisma.sheetOrder.findMany({ where: scope, select }) : [],
+      rows.length ? this.prisma.deletedSheetItem.findMany({ where: { ...scope, kind: 'ORDER' }, select }) : [],
+    ]);
+    for (const owner of [...live, ...deleted]) {
+      if (owner.internalId === null) continue;
+      if (!owners.has(owner.internalId)) owners.set(owner.internalId, new Set());
+      owners.get(owner.internalId)!.add(owner.employeeId);
+    }
     return {
-      items: rows.map((r) => mapOrder(r, empNameMap)),
+      items: rows.map(r => ({
+        ...mapOrder(r, empNameMap),
+        alreadyHandled: owners.get(r.internalId)?.has(auth.employeeId) ?? false,
+        ...(isManager ? { previousEmployeeIds: [...(owners.get(r.internalId) ?? [])] } : {}),
+      })),
       totalCount: rows.length,
     };
   }
@@ -1827,6 +1876,8 @@ export class SheetOrdersService {
       });
       if (!order) throw new NotFoundException('Заявка не найдена');
       this.assertOrderEditable(auth, order);
+      if (order.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан');
+      if (body.targetEmployeeId) await this.assertNewRecipient(tx, order, body.targetEmployeeId);
       const totals = this.calculateOrderPayments(order, 'Передача заявки');
       const res = await tx.sheetOrder.update({
         where: { id: orderId },
@@ -1892,14 +1943,16 @@ export class SheetOrdersService {
       });
       if (!order) throw new NotFoundException('Заявка не найдена');
 
+      if (order.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан');
+      await this.assertNewRecipient(tx, order, body.targetEmployeeId);
       const totals = this.calculateOrderPayments(order, 'Передача заявки');
       const res = await tx.sheetOrder.update({
         where: { id: orderId },
         data: {
           ...totals,
           handoverState: 'ASSIGNED',
-          handoverFromEmployeeId: order.handoverFromEmployeeId ?? order.employeeId,
-          handoverFromShiftId: order.handoverFromShiftId ?? order.shiftId,
+          handoverFromEmployeeId: order.employeeId,
+          handoverFromShiftId: order.shiftId,
           handoverTargetEmployeeId: body.targetEmployeeId,
           handoverAssignedById: auth.employeeId,
           handoverInitiatedAt: order.handoverInitiatedAt ?? new Date(),
@@ -1983,6 +2036,8 @@ export class SheetOrdersService {
         throw new ForbiddenException('Эта заявка назначена другому сотруднику');
       }
 
+      await this.assertNewRecipient(tx, order, auth.employeeId);
+
       // Оставляем исходную заявку и все её чеки у передавшего сотрудника,
       // а получателю создаём новую заявку на оставшуюся сумму (остаток).
       const senderTotals = this.calculateOrderPayments(order, 'Передача заявки');
@@ -2025,6 +2080,7 @@ export class SheetOrdersService {
         data: {
           dailyDate,
           dailyNumber,
+          internalId: order.internalId,
           externalId: order.externalId,
           employeeId: auth.employeeId,
           shiftId: activeShift.id,
@@ -2052,8 +2108,8 @@ export class SheetOrdersService {
           personalProfitUsdt: totals.personalProfitUsdt,
           comment: order.comment,
           handoverState: 'CLAIMED',
-          handoverFromEmployeeId: order.handoverFromEmployeeId ?? order.employeeId,
-          handoverFromShiftId: order.handoverFromShiftId ?? order.shiftId,
+          handoverFromEmployeeId: order.employeeId,
+          handoverFromShiftId: order.shiftId,
           handoverTargetEmployeeId: auth.employeeId,
           handoverAssignedById: order.handoverAssignedById,
           handoverInitiatedAt: order.handoverInitiatedAt ?? now,
@@ -2086,8 +2142,8 @@ export class SheetOrdersService {
         entityId: created.id,
         previousData: {
           sourceOrderId: orderId,
-          fromEmployeeId: order.handoverFromEmployeeId ?? order.employeeId,
-          fromShiftId: order.handoverFromShiftId ?? order.shiftId,
+          fromEmployeeId: order.employeeId,
+          fromShiftId: order.shiftId,
           originalRubAmount: order.rubAmount.toString(),
           originalPaidRub: senderTotals.paidRub,
         },

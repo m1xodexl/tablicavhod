@@ -246,6 +246,8 @@ model OrderMerchantConfig {
 }
 
 model SheetOrder {
+  internalId                   Int              @default(autoincrement()) @map("internal_id")
+  legacyCopy                   Int              @default(0) @map("legacy_copy")
   id                           String           @id @default(uuid()) @db.Uuid
   orderNumber                  Int              @default(autoincrement()) @map("order_number")
   dailyDate                    String           @default("") @map("daily_date")
@@ -300,6 +302,7 @@ model SheetOrder {
   payments SheetPayment[]
 
   @@index([employeeId, createdAt(sort: Desc)])
+  @@unique([internalId, employeeId, legacyCopy])
   @@index([orderNumber])
   @@index([dailyDate, dailyNumber])
   @@index([shiftId])
@@ -389,6 +392,7 @@ model WorkMovement {
 }
 
 model DeletedSheetItem {
+  internalId Int? @map("internal_id")
   id String @id @default(uuid()) @db.Uuid
   orderId String @map("order_id") @db.Uuid
   employeeId String @map("employee_id") @db.Uuid
@@ -399,6 +403,7 @@ model DeletedSheetItem {
   payload Json
   deletedAt DateTime @default(now()) @map("deleted_at") @db.Timestamptz(6)
   @@index([employeeId, deletedAt])
+  @@index([internalId, employeeId])
   @@map("deleted_sheet_items")
 }
 

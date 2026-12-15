@@ -174,6 +174,9 @@ export interface SheetPaymentDto {
 }
 
 export interface SheetOrderDto {
+  internalId?: string;
+  alreadyHandled?: boolean;
+  previousEmployeeIds?: string[];
   id: string;
   orderNumber: number;
   dailyDate: string;

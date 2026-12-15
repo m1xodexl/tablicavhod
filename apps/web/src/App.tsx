@@ -93,7 +93,7 @@ function WorkspaceShell() {
   const previousQueue = useRef<{owner: string|null; ids: Set<string>}>();
   useEffect(() => {
     if (!handoversBannerData || !employeeId) return;
-    const queue = handoversBannerData.items.filter(x=>x.handoverFromEmployeeId!==employeeId && (!x.handoverTargetEmployeeId || x.handoverTargetEmployeeId===employeeId));
+    const queue = handoversBannerData.items.filter(x=>!x.alreadyHandled && x.employeeId!==employeeId && x.handoverFromEmployeeId!==employeeId && (!x.handoverTargetEmployeeId || x.handoverTargetEmployeeId===employeeId));
     const key = (x:SheetOrderDto)=>[x.id,x.handoverInitiatedAt,x.handoverTargetEmployeeId].join('/');
     const prev = previousQueue.current;
     previousQueue.current = {owner:employeeId, ids:new Set(queue.map(key))};
