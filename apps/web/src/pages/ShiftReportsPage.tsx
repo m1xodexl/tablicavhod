@@ -400,6 +400,10 @@ export function ShiftReportsPage() {
                       <h4 className="font-semibold text-text-primary">Дополнительно</h4>
                       <dl className="mt-2 space-y-1.5 text-text-secondary">
                         <div className="flex justify-between gap-2"><dt>Остаток</dt><dd className="text-right tabular-nums">{formatRub(previewDetail.summary.totalRemainingRub)}</dd></div>
+                        {previewDetail.summary.underfillRub != null && <>
+                          <div className="flex justify-between gap-2"><dt>Недоливы</dt><dd className="tabular-nums">{formatRub(previewDetail.summary.underfillRub)}</dd></div>
+                          <div className="flex justify-between gap-2"><dt>Переливы</dt><dd className="tabular-nums">{formatRub(previewDetail.summary.overfillRub ?? '0')}</dd></div>
+                        </>}
                         <div className="flex justify-between gap-2"><dt>Закрыто потеряшек</dt><dd className="text-right tabular-nums">{previewDetail.lostClosures.length}</dd></div>
                         <div className="flex justify-between gap-2"><dt>Сумма закрытых</dt><dd className="text-right tabular-nums">{formatRub(previewDetail.lostClosures.reduce((sum, closure) => sum + Number(closure.rubAmount), 0))} · {formatUsdt(previewDetail.lostClosures.reduce((sum, closure) => sum + Number(closure.usdtAmount), 0))}</dd></div>
                       </dl>
@@ -448,7 +452,7 @@ export function ShiftReportsPage() {
                                     <span>Курс: {order.rate}</span>
                                     <span>Сумма: {formatRub(order.rubAmount)}</span>
                                     <span>Оплачено: {formatRub(order.paidRub)}</span>
-                                    <span>Остаток: {formatRub(order.remainingRub)}</span>
+                                    <span>{Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'} {formatRub(Math.abs(Number(order.remainingRub)))}</span>
                                     <span className="font-medium text-warning">Прибыль: {formatUsdt(order.profitUsdt)}</span>
                                   </div>
                                 </div>

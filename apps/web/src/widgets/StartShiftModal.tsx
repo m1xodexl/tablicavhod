@@ -1,41 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Moon, Play, Sun, Sunset } from '../shared/ui/icons';
-import { getShiftPeriodEnd, getShiftPeriodFromDate, SHEET_SHIFT_PERIOD_LABELS, SheetShiftPeriod } from '@processing/shared';
-import { serverNow } from '../shared/api/client';
+import { SHEET_SHIFT_PERIOD_LABELS, SheetShiftPeriod } from '@processing/shared';
 import { Button, Modal, cn } from '../shared/ui/primitives';
 
-const periods = {
-  MORNING: { hours: '08:00–16:00', icon: Sun },
-  EVENING: { hours: '16:00–00:00', icon: Sunset },
-  NIGHT: { hours: '00:00–08:00', icon: Moon },
-};
-
-export function useShiftClock() {
-  const [, refresh] = useState(0);
-  const now = serverNow();
-  const end = getShiftPeriodEnd(new Date(now));
-  useEffect(() => {
-    const update = () => refresh((n) => n + 1);
-    const timer = window.setTimeout(update, Math.max(0, end - serverNow()) + 50);
-    window.addEventListener('focus', update);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('focus', update);
-    };
-  }, [end]);
-  return now;
-}
-
-export function CurrentPeriod() {
-  const now = useShiftClock();
-  const period = getShiftPeriodFromDate(new Date(now));
-  const { icon: Icon, hours } = periods[period];
+export function PeriodChoice({ value, onChange }: {
+  value: SheetShiftPeriod | null;
+  onChange: (period: SheetShiftPeriod) => void;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-3" role="status">
-      <Icon className="h-5 w-5 shrink-0 text-accent" />
-      <strong className="text-[14px]">{SHEET_SHIFT_PERIOD_LABELS[period]}</strong>
-      <span className="ml-auto text-[12px] text-text-secondary tabular-nums">{hours} МСК</span>
-    </div>
+    <fieldset>
+      <legend className="mb-2 text-xs font-medium text-text-secondary">Выберите смену</legend>
+      <div className="grid grid-cols-3 gap-2">
+        {([['MORNING', Sun], ['EVENING', Sunset], ['NIGHT', Moon]] as const).map(([period, Icon]) => (
+          <button type="button" key={period} aria-pressed={value === period} onClick={() => onChange(period)}
+            className={cn('flex h-10 items-center justify-center gap-1.5 rounded-lg border text-[13px] font-medium',
+              value === period ? 'border-accent bg-accent/10 text-accent' : 'border-border bg-surface text-text-primary hover:bg-hover')}>
+            <Icon className="h-4 w-4" />{SHEET_SHIFT_PERIOD_LABELS[period]}
+          </button>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -87,15 +71,16 @@ export function StartShiftModal({
   open: boolean;
   isPending?: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (period: SheetShiftPeriod) => void;
 }) {
+  const [period, setPeriod] = useState<SheetShiftPeriod | null>(null);
   return (
     <Modal open={open} onOpenChange={(value) => { if (!value && !isPending) onClose(); }}
-      title="Начало смены" description="Период определяется по московскому времени." maxWidth="max-w-[440px]">
-      <CurrentPeriod />
+      title="Начало смены" maxWidth="max-w-[440px]">
+      <PeriodChoice value={period} onChange={setPeriod} />
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="secondary" size="sm" onClick={onClose} disabled={isPending}>Отмена</Button>
-        <Button variant="primary" size="sm" disabled={isPending} onClick={onConfirm}>
+        <Button variant="primary" size="sm" disabled={isPending || !period} onClick={() => period && onConfirm(period)}>
           <Play className="h-3.5 w-3.5" />
           Начать смену
         </Button>

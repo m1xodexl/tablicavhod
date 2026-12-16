@@ -100,6 +100,7 @@ function EditableCell({ value, placeholder = '—', label, displayValue, numeric
     const trimmed = draft.trim();
     const normalized = numeric ? trimmed.replace(',', '.') : trimmed;
     const prev = value ?? '';
+    setDraft(prev);
     if (normalized !== prev) {
       onCommit(normalized === '' ? null : normalized);
     }
@@ -205,6 +206,7 @@ function InlinePaymentRow({
   }, [payment.rubAmount, payment.usdtAmount]);
 
   const isLost = payment.status === SheetPaymentStatus.LOST;
+  const locked = disabled || (order.statusWorkflowName ?? order.statusName)?.trim().toLowerCase() === 'релиз';
 
   const commitRub = () => {
     const clean = rub.replace(',', '.').replace(/\s+/g, '').trim();
@@ -216,6 +218,7 @@ function InlinePaymentRow({
       setRub(payment.rubAmount);
       return;
     }
+    setRub(payment.rubAmount);
     onSave({ rubAmount: clean });
   };
 
@@ -229,6 +232,7 @@ function InlinePaymentRow({
       setUsdt(payment.usdtAmount);
       return;
     }
+    setUsdt(payment.usdtAmount);
     onSave({ usdtAmount: clean, isAutoUsdt: false });
   };
 
@@ -256,7 +260,7 @@ function InlinePaymentRow({
         <input
           type="text"
           value={rub}
-          disabled={disabled}
+          disabled={locked}
           aria-label={`Рубли чека ${index + 1}`}
           onChange={(e) => setRub(e.target.value)}
           onBlur={commitRub}
@@ -273,7 +277,7 @@ function InlinePaymentRow({
         <input
           type="text"
           value={usdt}
-          disabled={disabled}
+          disabled={locked}
           aria-label={`USDT чека ${index + 1}`}
           onChange={(e) => setUsdt(e.target.value)}
           onBlur={commitUsdt}
@@ -287,15 +291,15 @@ function InlinePaymentRow({
 
       <select
         value={payment.merchantId ?? ''}
-        disabled={disabled}
+        disabled={locked}
         aria-label={`Площадка чека ${index + 1}`}
-        onChange={(e) => onSave({ merchantId: e.target.value || null })}
+        onChange={(e) => onSave({ merchantId: e.target.value })}
         className={cn(
           'h-[24px] rounded border bg-bg px-1.5 text-[11px] focus:border-accent focus:outline-none',
           payment.coefficient === null ? 'border-warning/60 text-warning' : 'border-border text-text-primary',
         )}
       >
-        <option value="">— Площадка —</option>
+        <option value="" disabled>Выберите площадку</option>
         {merchants.map((m) => {
           const coef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
           return (
@@ -370,7 +374,7 @@ function InlineNewPaymentRow({
 }) {
   const [rub, setRub] = useState(Number(order.remainingRub) > 0 ? order.remainingRub : '');
   const [usdt, setUsdt] = useState('');
-  const [merchantId, setMerchantId] = useState(merchants[0]?.id ?? '');
+  const [merchantId, setMerchantId] = useState('');
   const [status, setStatus] = useState<SheetPaymentStatus>(SheetPaymentStatus.PAID);
 
   const selectedMerchant = merchants.find((m) => m.id === merchantId);
@@ -383,10 +387,11 @@ function InlineNewPaymentRow({
     const cleanUsdt = usdt.replace(',', '.').replace(/\s+/g, '').trim();
     if (!/^\d+(\.\d{1,2})?$/.test(cleanRub) || Number(cleanRub) <= 0) return;
     if (!/^\d+(\.\d{1,12})?$/.test(cleanUsdt) || Number(cleanUsdt) <= 0) return;
+    if (!selectedMerchant) return;
     onAdd({
       rubAmount: cleanRub,
       usdtAmount: cleanUsdt,
-      merchantId: merchantId || null,
+      merchantId,
       status,
     });
   };
@@ -399,7 +404,7 @@ function InlineNewPaymentRow({
     ? 'Введите сумму в рублях больше нуля'
     : !isValidUsdt
       ? 'Введите сумму USDT с чека больше нуля'
-      : null;
+      : !selectedMerchant ? 'Выберите площадку' : null;
 
   return (
     <div className="workspace-payment-enter rounded-lg border border-border bg-surface px-3 py-3 text-[12px]">
@@ -439,7 +444,7 @@ function InlineNewPaymentRow({
             aria-label="Площадка нового платежа"
             className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
           >
-            <option value="">— Площадка —</option>
+            <option value="" disabled>Выберите площадку</option>
             {merchants.map((m) => {
               const coef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
               return <option key={m.id} value={m.id}>{m.name} (×{Number(coef)})</option>;
@@ -458,7 +463,7 @@ function InlineNewPaymentRow({
             <option value={SheetPaymentStatus.LOST}>Потеряшка</option>
           </select>
         </label>
-        <Button size="sm" variant="primary" disabled={isPending || !isValidRub || !isValidUsdt} onClick={submit} className="h-9 px-4">
+        <Button size="sm" variant="primary" disabled={isPending || !isValidRub || !isValidUsdt || !selectedMerchant} onClick={submit} className="h-9 px-4">
           {isPending ? 'Добавление…' : 'Добавить'}
         </Button>
         <Button size="sm" variant="ghost" disabled={isPending} onClick={onCancel} className="h-9">
@@ -669,6 +674,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       }
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка сохранения',
         description: err instanceof ApiError ? err.message : 'Проверьте введённое значение',
@@ -694,6 +700,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       void queryClient.invalidateQueries({ queryKey: ['lost-payments'] });
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка обновления платежа',
         description: err instanceof ApiError ? err.message : undefined,
@@ -717,6 +724,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       void queryClient.invalidateQueries({ queryKey: ['lost-payments'] });
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка сохранения платежа',
         description: err instanceof ApiError ? err.message : undefined,
@@ -741,6 +749,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       pushToast({ title: 'Платёж добавлен', variant: 'success' });
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка добавления платежа',
         description: err instanceof ApiError ? err.message : undefined,
@@ -870,8 +879,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           {!teamOrders && role !== EmployeeRole.ADMIN && <div className="flex shrink-0 items-center">
             <Button
               variant="primary"
-              disabled={isReadOnlyShift || (ownOrders && !shift) || shift?.periodEnded || createOrderMut.isPending}
-              title={shift?.periodEnded ? 'Завершите предыдущую смену и начните новую' : !shift ? 'Начните смену для создания заявок' : undefined}
+              disabled={isReadOnlyShift || (ownOrders && !shift) || createOrderMut.isPending}
+              title={!shift ? 'Начните смену для создания заявок' : undefined}
               onClick={() => createOrderMut.mutate()}
               className="workspace-press w-full h-[40px] px-5 text-[13px] font-bold"
             >
@@ -1215,7 +1224,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                   <span className="mt-2 block break-words text-sm">{order.fullName || 'ФИО не указано'}</span>
                   <span className="mobile-totals">
                     <span>Сумма<strong>{formatRub(order.rubAmount)}</strong></span>
-                    <span>Остаток<strong className={Number(order.remainingRub) > 0 ? 'text-warning' : 'text-success'}>{formatRub(order.remainingRub)}</strong></span>
+                    <span>{Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'}<strong className={Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-success'}>{formatRub(Math.abs(Number(order.remainingRub)))}</strong></span>
                     <span>Прибыль<strong>{formatUsdt(order.profitUsdt)}</strong></span>
                   </span>
                 </button>
@@ -1295,7 +1304,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         </td>
                         <td className="break-words px-2 py-3 text-right tabular-nums">
                           <div className="text-text-secondary">{formatRub(order.paidRub)}</div>
-                          <div className={cn('mt-1 font-medium', Number(order.remainingRub) > 0 ? 'text-warning' : 'text-success')}>{formatRub(order.remainingRub)}</div>
+                          <div className={cn('mt-1 font-medium', Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-success')}>{Number(order.remainingRub) < 0 ? 'Перелив ' : ''}{formatRub(Math.abs(Number(order.remainingRub)))}</div>
                         </td>
                         <td className="break-words px-2 py-3 text-right tabular-nums">
                           <span className={cn('font-medium', order.hasIncompleteCalculation ? 'text-warning' : Number(order.profitUsdt) < 0 ? 'text-danger' : 'text-success')} title={order.hasIncompleteCalculation ? 'Расчёт неполон: проверьте площадку и коэффициент' : undefined}>
@@ -1356,7 +1365,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 </tr>
               ) : (
                 orders.map((order) => {
-                  const readOnlyOrder = !isManager && (isReadOnlyShift || order.shiftStatus === ShiftStatus.FINISHED);
+                  const readOnlyOrder = order.handoverState === 'TRANSFERRED' || (!isManager && (isReadOnlyShift || order.shiftStatus === ShiftStatus.FINISHED));
+                  const lockedAmounts = readOnlyOrder || (order.statusWorkflowName ?? order.statusName)?.trim().toLowerCase() === 'релиз';
                   const isSelected = order.id === selectedOrderId;
                   const isPaymentsExpanded = Boolean(expandedPaymentOrderIds[order.id]);
                   const lostPaymentsCount = order.payments.filter(
@@ -1610,7 +1620,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                       <td data-field="rate" className="px-0.5 py-2">
                         <EditableCell
-                          readOnly={readOnlyOrder}
+                          readOnly={lockedAmounts}
                           label="Курс"
                           value={Number(order.rate) > 0 ? order.rate : ''}
                           placeholder="—"
@@ -1623,7 +1633,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                       <td data-field="amount" className="px-0.5 py-1 font-semibold">
                         <EditableCell
-                          readOnly={readOnlyOrder}
+                          readOnly={lockedAmounts}
                           label="Сумма заявки"
                           displayValue={Number(order.rubAmount).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}
                           value={order.rubAmount}
@@ -1640,11 +1650,11 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       <td data-field="remaining"
                         className={cn(
                           'px-1 py-1 text-right tabular-nums text-[11px] font-medium truncate',
-                          remaining > 0 ? 'text-warning' : 'text-success',
+                          remaining !== 0 ? 'text-warning' : 'text-success',
                         )}
-                        title={`${remaining.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽`}
+                        title={`${remaining < 0 ? 'Перелив' : 'Остаток'} ${formatRub(Math.abs(remaining))}`}
                       >
-                        {remaining.toLocaleString('ru-RU', { maximumFractionDigits: 0 })} ₽
+                        {remaining.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽
                       </td>
                       <td data-field="profit"
                         className={cn(
@@ -1668,7 +1678,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       </td>
                       <td data-field="status" className="px-0.5 py-2">
                         <select
-                            disabled={readOnlyOrder || order.handoverState === 'TRANSFERRED'}
+                            disabled={readOnlyOrder || patchOrderMut.isPending}
                           aria-label="Статус заявки"
                           title={order.statusName ?? undefined}
                             value={order.statusId ?? ''}
@@ -1738,7 +1748,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         ) : (
                           <button
                             type="button"
-                            disabled={isReadOnlyShift || (order.shiftStatus === ShiftStatus.FINISHED && !isManager)}
+                            disabled={lockedAmounts}
                             onClick={() => {
                               setExpandedPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }));
                               setAddingPaymentOrderIds((prev) => ({ ...prev, [order.id]: true }));
@@ -1756,10 +1766,10 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                           <div className="workspace-payment-enter inline-receipts sticky left-0 max-w-full space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-[12px] font-medium text-text-secondary tabular-nums">
-                                Чеки №{visibleNumber(order)} · Оплачено: {formatRub(order.paidRub)} · Остаток: {formatRub(order.remainingRub)}
+                                Чеки №{visibleNumber(order)} · Оплачено: {formatRub(order.paidRub)} · {Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'} {formatRub(Math.abs(Number(order.remainingRub)))}
                               </span>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                {!addingPaymentOrderIds[order.id] && !isReadOnlyShift && !(order.shiftStatus === ShiftStatus.FINISHED && !isManager) && (
+                                {!addingPaymentOrderIds[order.id] && !lockedAmounts && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1799,8 +1809,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                   index={pIdx}
                                   merchants={merchants}
                                   disabled={
-                                    isReadOnlyShift ||
-                                    (order.shiftStatus === ShiftStatus.FINISHED && !isManager) ||
+                                    readOnlyOrder ||
                                     patchPaymentMut.isPending ||
                                     togglePaymentStatusMut.isPending
                                   }
@@ -1831,7 +1840,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                   onOpenPanel={() => openOrder(order.id, 'payments')}
                                 />
                               ))}
-                              {addingPaymentOrderIds[order.id] && (
+                              {!lockedAmounts && addingPaymentOrderIds[order.id] && (
                                 <InlineNewPaymentRow
                                   order={order}
                                   merchants={merchants}
@@ -1964,7 +1973,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           key={selectedOrder.id}
           order={selectedOrder}
           initialTab={panelInitialTab}
-          readOnly={!isManager && (isReadOnlyShift || selectedOrder.shiftStatus === ShiftStatus.FINISHED)}
+          readOnly={selectedOrder.handoverState === 'TRANSFERRED' || (!isManager && (isReadOnlyShift || selectedOrder.shiftStatus === ShiftStatus.FINISHED))}
           statuses={statuses}
           sources={sources}
           accounts={accounts}

@@ -1,3 +1,4 @@
+import { releaseDifferences } from '../finance';
 import { describe, expect, it } from 'vitest';
 import {
   FeeType,
@@ -399,4 +400,13 @@ describe('Financial module & formatting', () => {
     expect(start.toISOString()).toBe('2026-11-29T21:00:00.000Z');
     expect(end.toISOString()).toBe('2026-11-30T20:59:59.999Z');
   });
+});
+
+it('считает недоливы и переливы по релизам раздельно, без переданных остатков', () => {
+  const released = { statusName: 'Релиз' };
+  expect(releaseDifferences([
+    { ...released, remainingRub: '200.15' }, { ...released, remainingRub: '-200.15' },
+    { ...released, remainingRub: '30000', handoverState: 'TRANSFERRED' },
+    { statusName: 'Нерелиз', remainingRub: '500' },
+  ])).toEqual({ underfillRub: '200.15', overfillRub: '200.15' });
 });

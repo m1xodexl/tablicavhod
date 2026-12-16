@@ -66,18 +66,22 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
   }
 
   @Post('movements')
-  add(
+  async add(
     @CurrentEmployee() auth: AuthenticatedContext,
     @Body(new ZodValidationPipe(movement)) body: z.infer<typeof movement>,
   ) {
     const createdAt = new Date();
+    const shift = await this.db.shift.findFirst({
+      where: { employeeId: auth.employeeId, status: { in: ['WORKING', 'ON_BREAK'] } },
+      select: { shiftPeriod: true },
+    });
     return this.db.workMovement.create({
       data: {
         ...body,
         amount: new Prisma.Decimal(body.amount),
         employeeId: auth.employeeId,
         employeeName: auth.employeeName,
-        period: getShiftPeriodFromDate(createdAt),
+        period: shift?.shiftPeriod ?? getShiftPeriodFromDate(createdAt),
         createdAt,
       },
     });
@@ -223,25 +227,36 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
   private async snapshot(day: string) {
     const existing = await this.db.workDayReport.findUnique({ where: { day } });
     if (existing) return existing;
+    // Пока смена открыта, новые чеки меняют итог дня создания заявки.
+    const active = await this.db.sheetOrder.findFirst({
+      where: { createdAt: range(day), shift: { status: { in: ['WORKING', 'ON_BREAK'] } } },
+      select: { id: true },
+    });
+    if (active) return null;
     const totals = await this.compute(day);
     return this.db.workDayReport.upsert({ where: { day }, update: {}, create: { day, totals } });
   }
 
   onModuleInit() {
-    const schedule = () => {
-      const next = range(moscowDay()).lt.getTime();
-      this.timer = setTimeout(schedule, Math.max(1000, next - Date.now() + 1000));
-      this.timer.unref();
-      void this.snapshot(moscowDay(Date.now() - dayMs)).catch((err) => {
+    const pending = new Set<string>();
+    const schedule = async () => {
+      pending.add(moscowDay(Date.now() - dayMs));
+      try {
+        for (const day of pending) {
+          if (await this.snapshot(day)) pending.delete(day);
+        }
+      } catch (err) {
         this.logger.error('Не удалось сохранить итог дня', err);
-        if (!this.timer) return;
-        clearTimeout(this.timer);
-        this.timer = setTimeout(schedule, 60000);
-        this.timer.unref();
-      });
+      }
+      if (!this.timer) return;
+      const untilMidnight = Math.max(1000, range(moscowDay()).lt.getTime() - Date.now() + 1000);
+      this.timer = setTimeout(schedule, pending.size ? Math.min(60000, untilMidnight) : untilMidnight);
+      this.timer.unref();
     };
-    schedule();
+    this.timer = setTimeout(schedule, 0);
+    this.timer.unref();
   }
+
   onModuleDestroy() {
     clearTimeout(this.timer);
     this.timer = undefined;

@@ -11,6 +11,7 @@ describe('Суточный отчёт по Москве', () => {
     const findUnique = vi.fn().mockResolvedValue({ totals: {} });
     const service = new WorkToolsController({ workDayReport: { findUnique } } as any);
     service.onModuleInit();
+    await vi.advanceTimersByTimeAsync(0);
     try {
       expect(findUnique).toHaveBeenCalledWith({ where: { day: '2026-12-09' } });
       await vi.advanceTimersByTimeAsync(3100);
@@ -19,6 +20,40 @@ describe('Суточный отчёт по Москве', () => {
     } finally {
       service.onModuleDestroy();
     }
+  });
+
+  it('ждёт последнюю открытую смену и учитывает поздний чек ровно один раз', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T00:01:00+03:00'));
+    let active = true;
+    let paid = 0;
+    let saved: any = null;
+    const db = {
+      sheetOrder: {
+        findFirst: async () => active ? { id: 'order' } : null,
+        findMany: async () => [{ employeeId: 'emp', employee: { displayName: 'Иван' }, shiftPeriod: 'NIGHT',
+          paidRub: paid, rate: 100, profitUsdt: 0, personalProfitUsdt: 0, _count: { payments: paid ? 1 : 0 } }],
+      },
+      workDayReport: { findUnique: async () => saved, upsert: vi.fn(({ create }) => saved = { ...create, generatedAt: new Date() }) },
+      workMovement: { aggregate: async () => ({ _sum: { amount: null } }) },
+      lostPaymentClosure: { count: async () => 0 },
+      $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+    };
+    const c = new WorkToolsController(db as any);
+    c.onModuleInit();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      const report = () => c.report({ role: 'ADMIN' } as any, '2026-12-10');
+      expect(await report()).toMatchObject({ savedAt: null, checks: 0 });
+      paid = 5000;
+      expect(await report()).toMatchObject({ savedAt: null, paid: '5000.00', checks: 1 });
+      active = false;
+      await vi.advanceTimersByTimeAsync(60001);
+      expect(saved.totals).toMatchObject({ paid: '5000.00', checks: 1 });
+      paid = 7000;
+      expect((await report()).paid).toBe('5000.00');
+      expect(db.workDayReport.upsert).toHaveBeenCalledTimes(1);
+    } finally { c.onModuleDestroy(); }
   });
 
   it('считает оплаты двух частей один раз, движения отдельно, сравнение доступно администраторам', async () => {

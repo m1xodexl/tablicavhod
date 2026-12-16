@@ -27,7 +27,6 @@ export interface ShiftBreakDto {
 
 export interface ShiftDto {
   id: string;
-  periodEnded?: boolean;
   employeeId: string;
   employeeName?: string;
   status: ShiftStatus;
@@ -68,6 +67,8 @@ export interface ShiftSummaryDto {
   sheetOrdersRub?: string;
   sheetOrdersUsdt?: string;
   sheetOrdersProfitUsdt?: string;
+  underfillRub?: string;
+  overfillRub?: string;
 }
 
 export interface AuditLogDto {
@@ -272,6 +273,8 @@ export interface SheetShiftSummaryDto {
   totalTurnoverUsdt: string;
   totalPaidRub: string;
   totalRemainingRub: string;
+  underfillRub?: string;
+  overfillRub?: string;
   totalProfitRub: string;
   totalProfitUsdt: string;
   totalPersonalProfitUsdt: string;

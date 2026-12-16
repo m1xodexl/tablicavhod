@@ -49,12 +49,12 @@ Invoke-RestMethod -Uri "$base/shifts/current" -Headers $headers
 | Состояние | `GET /health` | Проверка API и соединения с БД. |
 | Сотрудники | `GET /employees`, `GET /employees/all`, `POST /employees`, `PATCH /employees/:id`, `DELETE /employees/:id` | Выбор, список и управление сотрудниками; удаление в реализации архивирует профиль. |
 | Вход | `POST /employees/select`, `/employees/logout`, `/employees/change-password`, `/employees/:id/password` | Вход, выход и смена паролей. |
-| Смена | `GET /shifts/current`, `/shifts/post-shift-deadline`, `/shifts/active`; `POST /shifts/start` | Текущая и активные смены, начало и срок доступа после завершения. |
+| Смена | `GET /shifts/current`, `/shifts/post-shift-deadline`, `/shifts/active`; `POST /shifts/start` | При старте обязателен `shiftPeriod` со значением `MORNING`, `EVENING` или `NIGHT`. Смена открыта до явного завершения. |
 | Завершение | `GET /shifts/:id/finish-check`; `POST /shifts/:id/finish` | Проверка условий и завершение смены. |
 | Отчёты | `GET /shifts/history`, `/shifts/admin-reports`, `/shifts/admin-reports/:id`, `/shifts/:id/statistics` | История и данные отчётов; предусмотрены фильтры и постраничная выдача. |
 | Заявки | `GET /sheet-orders`, `/sheet-orders/:id`; `POST /sheet-orders`; `PATCH` и `DELETE /sheet-orders/:id` | Просмотр и работа с заявками. В списке поддерживаются `search`, `page`, `pageSize`, `shiftId`, `employeeId`, `statusId` и другие фильтры. |
 | Телефоны | `POST /sheet-orders/:id/phones`; `PATCH` и `DELETE /sheet-orders/:id/phones/:phoneId` | Контакты и реквизиты внутри заявки. |
-| Платежи | `POST /sheet-orders/:id/payments`; `PATCH` и `DELETE /sheet-orders/:id/payments/:paymentId` | Чеки и платежи, после изменений выполняется пересчёт заявки. |
+| Платежи | `POST /sheet-orders/:id/payments`; `PATCH` и `DELETE /sheet-orders/:id/payments/:paymentId` | Новый чек требует `merchantId`. При ответе 409 с кодом `CONFIRM_ORDER:…` повторять запрос можно только после подтверждения пользователем. В поле `confirmation` передайте часть кода после префикса. Тот же порядок действует для релиза. |
 | Передачи | `GET /sheet-orders/handovers`, `/sheet-orders/handovers/report`; `POST /sheet-orders/:id/handover`, `/handover/assign`, `/handover/claim` | Очередь, отчёт, передача, назначение и получение. |
 | Потеряшки | `GET /sheet-orders/lost-payments`, `/sheet-orders/lost-payments/history`; `PATCH /sheet-orders/lost-payments/:paymentId`; `POST /sheet-orders/lost-payments/:paymentId/success` | Список, история, изменение и закрытие потеряшки. |
 | Обновления | `GET /sheet-orders/events` | Поток событий SSE для обновления данных в открытом интерфейсе. |

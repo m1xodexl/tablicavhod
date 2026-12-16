@@ -270,61 +270,40 @@ describe('Manual Accounting Domain Rules', () => {
     subEmp2.unsubscribe();
   });
 
-  it('определяет период по МСК и возобновляет смену только в том же интервале', async () => {
+  it('сохраняет выбранный период до явного завершения, в том числе после полуночи', async () => {
     const findFirst = vi.fn().mockResolvedValue(null);
     const create = vi.fn().mockImplementation(({ data }) => ({ ...data, id: 'sh1', breaks: [] }));
-    const db = {
-      shift: { findFirst, create },
-      $executeRaw: vi.fn(),
-      $transaction: (fn: any) => fn(db),
-    };
+    const db = { shift: { findFirst, create }, $executeRaw: vi.fn(), $transaction: (fn: any) => fn(db) };
     const service = new ShiftsService(db as any, { log: vi.fn() } as any);
     vi.useFakeTimers();
     try {
-      for (const [hour, expected] of [['00', 'NIGHT'], ['08', 'MORNING'], ['16', 'EVENING']]) {
-        vi.setSystemTime(new Date(`2026-12-11T${hour}:00:00+03:00`));
-        const result = await service.startShift('emp1');
-        expect(result).toMatchObject({ resumed: false, shift: { shiftPeriod: expected, periodEnded: false } });
-      }
-      const open = {
-        id: 'sh1', employeeId: 'emp1', status: 'WORKING', shiftPeriod: 'EVENING',
-        startedAt: new Date('2026-12-11T16:00:00+03:00'), breaks: [],
-      };
-      findFirst.mockResolvedValue(open);
-      vi.setSystemTime(new Date('2026-12-11T23:59:59+03:00'));
-      expect((await service.startShift('emp1')).resumed).toBe(true);
-      vi.setSystemTime(new Date('2026-12-12T00:00:00+03:00'));
-      await expect(service.startShift('emp1')).rejects.toThrow('Завершите предыдущую смену');
-      expect(await service.getCurrentShift('emp1')).toMatchObject({ id: 'sh1', periodEnded: true });
-      findFirst.mockResolvedValue({ ...open, shiftPeriod: null, status: 'ON_BREAK' });
-      vi.setSystemTime(new Date('2026-12-12T16:00:00+03:00'));
-      expect(await service.getCurrentShift('emp1')).toMatchObject({ periodEnded: true, shiftPeriodNeedsReview: true });
-      await expect(service.startShift('emp1')).rejects.toThrow('Завершите предыдущую смену');
-      expect(create).toHaveBeenCalledTimes(3);
-    } finally {
-      vi.useRealTimers();
-    }
+      vi.setSystemTime(new Date('2026-12-11T15:50:00+03:00'));
+      const started = await service.startShift('emp1', 'EVENING');
+      expect(started.shift.shiftPeriod).toBe('EVENING');
+      findFirst.mockResolvedValue(create.mock.results[0]!.value);
+      vi.setSystemTime(new Date('2026-12-12T00:05:00+03:00'));
+      expect((await service.startShift('emp1', 'EVENING')).resumed).toBe(true);
+      await expect(service.startShift('emp1', 'NIGHT')).rejects.toThrow('завершите открытую смену');
+      expect(await service.getCurrentShift('emp1')).toMatchObject({ id: 'sh1', shiftPeriod: 'EVENING' });
+      expect(create).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 
-  it('блокирует новые заявки и получение передачек в прошлом периоде', async () => {
-    const previous = {
-      id: 'old', employeeId: 'emp1', status: 'WORKING', shiftPeriod: 'NIGHT',
-      startedAt: new Date(Date.now() - 86_400_000),
-    };
+  it('не создаёт заявки и не выдаёт передачки, если смена уже закрылась', async () => {
+    const active = { id: 'old', employeeId: 'emp1', status: 'WORKING', shiftPeriod: 'NIGHT', startedAt: new Date() };
     const db = {
-      shift: { findFirst: async () => previous, findUnique: async () => previous },
+      shift: { findFirst: async () => active, findUnique: async () => active },
       systemSettings: { findFirst: async () => null },
       orderStatusConfig: { findFirst: async () => null },
       sheetOrder: { create: vi.fn() },
-      $queryRaw: vi.fn().mockResolvedValue([previous]),
+      $queryRaw: vi.fn().mockResolvedValue([{ status: 'FINISHED' }]),
       $transaction: (fn: any) => fn(db),
     };
     const service = new SheetOrdersService(db as any, { log: vi.fn() } as any);
     for (const role of [EmployeeRole.EMPLOYEE, EmployeeRole.TEAM_LEAD]) {
       const auth = { employeeId: 'emp1', employeeName: 'Иван', role, sessionId: 's1' };
-      await expect(service.create(auth, { rubAmount: '100' })).rejects.toThrow('Период закончился');
-      await expect(service.create(auth, { rubAmount: '100', shiftId: 'old' })).rejects.toThrow('Период закончился');
-      await expect(service.claimHandover(auth, 'order')).rejects.toThrow('Период закончился');
+      await expect(service.create(auth, { rubAmount: '100' })).rejects.toThrow('Смена уже завершена');
+      await expect(service.claimHandover(auth, 'order')).rejects.toThrow('Смена уже завершена');
     }
     expect(db.sheetOrder.create).not.toHaveBeenCalled();
   });
@@ -440,10 +419,10 @@ describe('Manual Accounting Domain Rules', () => {
       };
 
       const createdRes = await ordersService.create(auth, {
-        rubAmount: '9000.00',
+        rubAmount: '9000.00', rate: '90.0000',
       });
       expect(createdRes.order.shiftPeriod).toBe(period);
-      expect(createdRes.order.rate).toBe('0.0000');
+      expect(Number(createdRes.order.rate)).toBe(90);
 
       await ordersService.addPayment(auth, createdRes.order.id, {
         rubAmount: '9000.00',

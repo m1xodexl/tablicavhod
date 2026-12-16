@@ -7,14 +7,14 @@ import {
   EmployeeDto,
   EmployeeRole,
   SHIFT_STATUS_LABELS,
-  isShiftPeriodOver,
+  SheetShiftPeriod,
   ShiftStatus,
   formatDateTime,
 } from '@processing/shared';
 import { api } from '../shared/api/client';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
 import { Brand, Button, Input, cn } from '../shared/ui/primitives';
-import { CurrentPeriod, ShiftPeriodBadge, useShiftClock } from '../widgets/StartShiftModal';
+import { PeriodChoice, ShiftPeriodBadge } from '../widgets/StartShiftModal';
 
 export function EmployeeSelectPage() {
   const navigate = useNavigate();
@@ -25,7 +25,7 @@ export function EmployeeSelectPage() {
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(lastEmployeeId);
-  const now = useShiftClock();
+  const [period, setPeriod] = useState<SheetShiftPeriod | null>(null);
   const [password, setPassword] = useState('');
 
   const {
@@ -68,7 +68,7 @@ export function EmployeeSelectPage() {
       );
       if (startShift && !auth.employee.activeShiftId) {
         try {
-          await api.post('/shifts/start', {});
+          await api.post('/shifts/start', { shiftPeriod: period });
         } catch (error) {
           pushToast({ title: 'Не удалось начать смену', description: (error as Error).message, variant: 'danger' });
         }
@@ -88,7 +88,6 @@ export function EmployeeSelectPage() {
   const selectedEmployee = employees.find((e) => e.id === selectedId) ?? null;
 
   const canSignIn = selectedEmployee?.hasPassword === true;
-  const previousShift = canSignIn && selectedEmployee?.activeShiftStartedAt && isShiftPeriodOver(selectedEmployee.activeShiftStartedAt, now);
   const isAdmin =
     selectedEmployee?.role === EmployeeRole.ADMIN ||
     selectedEmployee?.role === EmployeeRole.TECH_ADMIN;
@@ -137,7 +136,6 @@ export function EmployeeSelectPage() {
                 </div>
               ) : (
                 filtered.map((emp) => {
-                  const expired = emp.activeShiftStartedAt && isShiftPeriodOver(emp.activeShiftStartedAt, now);
                   const isSelected = emp.id === selectedId;
                   const initials = emp.displayName
                     .split(' ')
@@ -153,6 +151,7 @@ export function EmployeeSelectPage() {
                       onClick={() => {
                         if (!isSelected) {
                           setPassword('');
+                          setPeriod(null);
                           setSelectedId(emp.id);
                         }
                       }}
@@ -189,13 +188,12 @@ export function EmployeeSelectPage() {
                           <span
                             className={cn(
                               'status-pill px-2 py-0.5 text-[11px] font-bold',
-                              expired ? 'bg-warning/10 text-warning' :
                               emp.shiftStatus === ShiftStatus.WORKING || emp.shiftStatus === ShiftStatus.ON_BREAK
                                 ? 'bg-[var(--success-muted)] text-success'
                                 : 'bg-elevated text-text-muted',
                             )}
                           >
-                            {expired ? 'Завершить' : SHIFT_STATUS_LABELS[emp.shiftStatus]}
+                            {SHIFT_STATUS_LABELS[emp.shiftStatus]}
                           </span>
                         </div>
                       )}
@@ -241,17 +239,11 @@ export function EmployeeSelectPage() {
               </div>
             )}
 
-            {canSignIn && !isAdmin && selectedEmployee?.shiftStatus === ShiftStatus.NOT_IN_SHIFT && <CurrentPeriod />}
-            {previousShift && selectedEmployee?.activeShiftStartedAt && (
-              <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
-                Смена от {formatDateTime(selectedEmployee.activeShiftStartedAt, 'Europe/Moscow', 'datetime')} МСК ещё открыта.
-                Войдите, чтобы закрыть или передать нерелизы и завершить смену.
-              </div>
-            )}
+            {canSignIn && !isAdmin && selectedEmployee?.shiftStatus === ShiftStatus.NOT_IN_SHIFT && <PeriodChoice value={period} onChange={setPeriod} />}
 
             {selectedEmployee && canSignIn && (
               <div className="login-actions">
-                {!previousShift && <Button
+                {(isAdmin || selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT) && <Button
                   variant={isAdmin ? 'primary' : 'secondary'}
                   disabled={enterMutation.isPending || !password}
                   onClick={() =>
@@ -268,7 +260,7 @@ export function EmployeeSelectPage() {
                 {!isAdmin && (
                   <Button
                     variant="primary"
-                    disabled={enterMutation.isPending || !password}
+                    disabled={enterMutation.isPending || !password || (selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT && !period)}
                     onClick={() =>
                       selectedEmployee &&
                       enterMutation.mutate({
@@ -278,7 +270,7 @@ export function EmployeeSelectPage() {
                       })
                     }
                   >
-                    {previousShift ? 'Войти для завершения смены' : selectedEmployee && selectedEmployee.shiftStatus !== ShiftStatus.NOT_IN_SHIFT
+                    {selectedEmployee.shiftStatus !== ShiftStatus.NOT_IN_SHIFT
                       ? 'Продолжить смену'
                       : 'Войти и начать смену'}
                   </Button>

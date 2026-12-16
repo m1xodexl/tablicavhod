@@ -47,6 +47,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // ignore non-json error body
     }
+    // Сервер отклонил первую запись. Подтверждение относится к конкретным суммам.
+    if (response.status === 409 && code?.startsWith('CONFIRM_ORDER:') && typeof init.body === 'string') {
+      const body = JSON.parse(init.body);
+      if (body.confirmation) throw new ApiError(409, 'Данные изменились. Проверьте суммы ещё раз.');
+      if (!window.confirm(message)) throw new ApiError(409, 'Изменения отменены', 'CANCELLED');
+      return request<T>(path, { ...init, body: JSON.stringify({ ...body, confirmation: code.slice('CONFIRM_ORDER:'.length) }) });
+    }
     throw new ApiError(response.status, message, code);
   }
   if (response.status === 204) return null as T;

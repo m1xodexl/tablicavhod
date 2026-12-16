@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRightLeft, X } from './shared/ui/icons';
-import { EmployeeRole, SheetOrderDto, LostPaymentsResponseDto, ShiftDto, isShiftPeriodOver } from '@processing/shared';
+import { EmployeeRole, SheetOrderDto, LostPaymentsResponseDto, ShiftDto } from '@processing/shared';
 import { api, serverNow } from './shared/api/client';
 import { useWorkspaceStore } from './shared/store/workspaceStore';
 import { ToastContainer } from './shared/ui/primitives';
@@ -55,9 +55,7 @@ function WorkspaceShell() {
     enabled: Boolean(sessionToken),
     refetchOnWindowFocus: 'always',
   });
-  const shift = currentShift && !currentShift.periodEnded && isShiftPeriodOver(currentShift.startedAt, serverNow())
-    ? { ...currentShift, periodEnded: true }
-    : currentShift;
+  const shift = currentShift;
 
   const { data: lostBannerData } = useQuery({
     queryKey: ['lost-payments', 'shift-banner'],

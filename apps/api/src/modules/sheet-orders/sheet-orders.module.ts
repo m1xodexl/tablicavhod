@@ -25,7 +25,6 @@ import {
   calculateSheetOrderVhod,
   calculateSheetPaymentEffectiveUsdt,
   getShiftPeriodFromDate,
-  isShiftPeriodOver,
   LostPaymentItemDto,
   LostPaymentsResponseDto,
   parseCalendarDateBoundary,
@@ -86,7 +85,10 @@ const createSheetOrderSchema = z.object({
   comment: z.string().trim().max(1000).nullable().optional(),
 });
 
+const confirmation = z.string().max(250).optional();
+
 const updateSheetOrderSchema = z.object({
+  confirmation,
   externalId: z.string().trim().max(64).nullable().optional(),
   shiftPeriod: z.enum(['NIGHT', 'MORNING', 'EVENING']).optional(),
   recalculateShiftCoefficients: z.boolean().optional(),
@@ -125,13 +127,14 @@ const phoneUpdateSchema = z.object({
 });
 
 const paymentCreateSchema = z.object({
+  confirmation,
   rubAmount: rubDecimalStr('Некорректная сумма платежа (до 2 знаков после запятой)'),
   usdtAmount: usdtInputDecimalStr('Некорректная сумма USDT').refine(
     (value) => Number(value) > 0,
     'Укажите сумму USDT с чека',
   ),
   status: z.enum(['PAID', 'LOST']).optional(),
-  merchantId: z.string().uuid().nullable().optional(),
+  merchantId: z.string({ required_error: 'Выберите площадку', invalid_type_error: 'Выберите площадку' }).uuid('Выберите площадку'),
   rate: positiveRateStr('Некорректный курс').optional(),
   bankId: z.string().uuid().nullable().optional(),
   bankName: z.string().trim().max(120).nullable().optional(),
@@ -141,10 +144,11 @@ const paymentCreateSchema = z.object({
 });
 
 const paymentUpdateSchema = z.object({
+  confirmation,
   rubAmount: rubDecimalStr('Некорректная сумма платежа (до 2 знаков после запятой)').optional(),
   usdtAmount: usdtInputDecimalStr('Некорректная сумма USDT').optional(),
   status: z.enum(['PAID', 'LOST']).optional(),
-  merchantId: z.string().uuid().nullable().optional(),
+  merchantId: z.string({ invalid_type_error: 'Выберите площадку' }).uuid('Выберите площадку').optional(),
   rate: positiveRateStr('Некорректный курс').optional(),
   bankId: z.string().uuid().nullable().optional(),
   bankName: z.string().trim().max(120).nullable().optional(),
@@ -152,6 +156,39 @@ const paymentUpdateSchema = z.object({
   platformOrderId: z.string().trim().max(120).nullable().optional(),
   comment: z.string().trim().max(500).nullable().optional(),
 });
+
+function requireTransferBalance(remaining: string) {
+  if (Number(remaining) <= 0) throw new BadRequestException('Нет остатка для передачи. Проверьте сумму и оформите релиз.');
+}
+
+function requireConfirmation(answer: string | undefined, key: string, message: string) {
+  if (answer !== key) throw new ConflictException({ code: 'CONFIRM_ORDER:' + key, message });
+}
+
+export function checkReceipt(rub: string, usdt: string, rate: string, answer?: string, rateEdit = false) {
+  const amount = new Prisma.Decimal(rub);
+  const cost = new Prisma.Decimal(usdt).toDecimalPlaces(4);
+  if (!amount.isPositive() || amount.isZero() || cost.lte(0)) throw new BadRequestException('Укажите положительные суммы чека');
+  if (Number(rate) <= 0) throw new BadRequestException('Сначала укажите курс заявки');
+  const expected = cost.mul(rate);
+  if (amount.gte(expected.mul(2)) || amount.mul(2).lte(expected)) {
+    requireConfirmation(answer, rateEdit ? `order-rate:${rate}` : `rate:${amount}:${cost}:${rate}`,
+      `Чек ${amount} ₽ / ${cost} USDT даёт курс ${amount.div(cost).toFixed(4)}. Курс заявки ${rate}. Разница вдвое или больше. Сохранить?`);
+  }
+}
+
+export function checkRelease(remaining: string, role: EmployeeRole, answer?: string) {
+  const delta = Number(remaining);
+  if (delta > 800) throw new BadRequestException('Недолив больше 800 ₽. Добавьте чек или передайте остаток.');
+  if (delta > 0) {
+    requireConfirmation(answer, 'release:' + remaining, `Недолив ${remaining} ₽. КА согласовал получение меньшей суммы? Подтвердите релиз.`);
+  } else if (delta < -500) {
+    if (delta < -1000 && role !== EmployeeRole.TEAM_LEAD) {
+      throw new ForbiddenException('Перелив больше 1 000 ₽. Передайте VH-ID тимлиду, чтобы он подтвердил релиз в заявке.');
+    }
+    requireConfirmation(answer, 'release:' + remaining, `Перелив ${-delta} ₽. Подтвердить релиз${delta < -1000 ? ' как тимлид' : ''}?`);
+  }
+}
 
 const lostCaseUpdateSchema = z.object({
   platformOrderId: z.string().trim().max(120).nullable().optional(),
@@ -306,6 +343,7 @@ const ORDER_INCLUDE = {
 };
 
 const SUMMARY_SELECT = {
+  handoverState: true,
   rubAmount: true,
   remainingRub: true,
   rate: true,
@@ -827,6 +865,7 @@ export class SheetOrdersService {
 
     const summaryItems = summaryRows
       ? summaryRows.map((row) => ({
+          handoverState: row.handoverState,
           rubAmount: row.rubAmount.toString(),
           remainingRub: row.remainingRub.toString(),
           rate: row.rate.toString(),
@@ -885,15 +924,12 @@ export class SheetOrdersService {
 
   // Не даём завершению смены и записи новой строки пройти одновременно.
   private async lockReceivingShift(tx: Prisma.TransactionClient, id: string, employeeId: string) {
-    const [shift] = await tx.$queryRaw<Array<{ startedAt: Date; status: ShiftStatus }>>`
-      SELECT started_at AS "startedAt", status::text AS status FROM shifts
+    const [shift] = await tx.$queryRaw<Array<{ status: ShiftStatus }>>`
+      SELECT status::text AS status FROM shifts
       WHERE id = ${id}::uuid AND employee_id = ${employeeId}::uuid FOR UPDATE
     `;
     if (!shift || (shift.status !== ShiftStatus.WORKING && shift.status !== ShiftStatus.ON_BREAK)) {
       throw new ConflictException('Смена уже завершена. Начните новую смену.');
-    }
-    if (isShiftPeriodOver(shift.startedAt)) {
-      throw new ConflictException('Период закончился. Завершите предыдущую смену и начните новую.');
     }
   }
 
@@ -957,6 +993,9 @@ export class SheetOrdersService {
           }) ?? Promise.resolve(null)),
     ]);
 
+    if ((statusObj?.workflowName ?? statusObj?.name)?.trim().toLowerCase() === 'релиз') {
+      throw new BadRequestException('Сначала создайте заявку и внесите чек');
+    }
     const rate = body.rate ?? '0.0000';
     const totals = calculateSheetOrderVhod({
       rubAmount: body.rubAmount,
@@ -1043,7 +1082,8 @@ export class SheetOrdersService {
     return { order: mapOrder(created), warning };
   }
 
-  private assertOrderEditable(auth: AuthenticatedContext, order: { employeeId: string; shift?: { status: ShiftStatus } | null }) {
+  private assertOrderEditable(auth: AuthenticatedContext, order: { employeeId: string; handoverState?: string | null; shift?: { status: ShiftStatus } | null }) {
+    if (order.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан другому сотруднику. Заявка доступна только для просмотра.');
     if (auth.role === EmployeeRole.EMPLOYEE) {
       if (order.employeeId !== auth.employeeId) {
         throw new ForbiddenException('Можно редактировать только свои заявки');
@@ -1065,6 +1105,7 @@ export class SheetOrdersService {
     });
     if (!existing) throw new NotFoundException('Заявка не найдена');
     this.assertOrderEditable(auth, existing);
+    if (body.statusId === null) throw new BadRequestException('Выберите статус заявки');
 
     const isShiftChanging = body.shiftPeriod !== undefined && body.shiftPeriod !== existing.shiftPeriod;
     const merchantPayments = (existing.payments ?? []).filter((p: any) => p.merchantId);
@@ -1113,9 +1154,6 @@ export class SheetOrdersService {
         ? await this.prisma.orderStatusConfig.findUnique({ where: { id: body.statusId } })
         : null;
       const isHandoverStatus = (nextStatusObj?.workflowName ?? nextStatusObj?.name ?? '').toLowerCase().includes('передача');
-      if (existing.handoverState === 'TRANSFERRED') {
-        throw new ConflictException('Заявка уже передана. Менять её статус нельзя.');
-      }
       if (isHandoverStatus && existing.handoverState !== 'ASSIGNED') {
         handoverPatch = {
           handoverState: 'OPEN',
@@ -1139,6 +1177,7 @@ export class SheetOrdersService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (auth.role === EmployeeRole.EMPLOYEE && existing.shiftId) await this.lockReceivingShift(tx, existing.shiftId, auth.employeeId);
       if (body.statusId !== undefined && body.statusId !== existing.statusId) {
         const [current] = await tx.$queryRaw<Array<{ state: string | null; status: string | null }>>`
           SELECT handover_state AS state, status_id AS status FROM sheet_orders WHERE id = ${id}::uuid FOR UPDATE
@@ -1219,8 +1258,8 @@ export class SheetOrdersService {
           ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
           ...(bankUpdate ? { bankId: bankUpdate.bankId, bankName: bankUpdate.bankName } : {}),
           ...(body.comment !== undefined ? { comment: body.comment } : {}),
-          rate: nextRate,
-          rubAmount: nextRub,
+          ...(body.rate !== undefined ? { rate: nextRate } : {}),
+          ...(body.rubAmount !== undefined ? { rubAmount: nextRub } : {}),
           appliedProfitPercent: profitPercent,
         },
       });
@@ -1241,11 +1280,12 @@ export class SheetOrdersService {
           rate: nextRate,
           shiftPeriod: body.shiftPeriod ?? existing.shiftPeriod,
           recalculateShiftCoefficients: body.recalculateShiftCoefficients ?? null,
+          confirmation: body.confirmation ?? null,
           statusId: body.statusId ?? existing.statusId,
           sourceId: body.sourceId ?? existing.sourceId,
         },
       });
-      return this.recalculateOrderPaymentsTx(tx, id);
+      return this.recalculateOrderPaymentsTx(tx, id, { auth, patch: body, statusChanged: body.statusId !== undefined && body.statusId !== existing.statusId });
     });
 
     this.emitChange(updated.id, updated.employeeId, undefined, broadcastHandover);
@@ -1428,20 +1468,46 @@ export class SheetOrdersService {
     return { ...vhod, paidRub: totalPaidRub };
   }
 
-  private async recalculateOrderPaymentsTx(tx: any, orderId: string) {
+  private async recalculateOrderPaymentsTx(tx: any, orderId: string, edit?: {
+    auth: AuthenticatedContext;
+    patch: z.infer<typeof updateSheetOrderSchema>;
+    statusChanged: boolean;
+  }, financialChange = true) {
     const order = await tx.sheetOrder.findUnique({
       where: { id: orderId },
       include: { status: true, source: true, payments: true },
     });
     if (!order) throw new NotFoundException('Заявка не найдена');
 
+    if (order.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан другому сотруднику.');
+
     // У отправителя остаток не становится прибылью даже при последующей смене статуса.
-    const outgoing = ['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(order.handoverState);
+    const outgoing = ['OPEN', 'ASSIGNED'].includes(order.handoverState);
     const statusName = order.status?.workflowName ?? order.status?.name ??
       (order.handoverState === 'CLAIMED' ? 'Нерелиз' : null);
+    const totals = this.calculateOrderPayments(order, outgoing ? 'Передача заявки' : statusName);
+    if (outgoing) requireTransferBalance(totals.remainingRub);
+    if (edit?.patch.rate !== undefined) {
+      for (const payment of order.payments) {
+        checkReceipt(payment.rubAmount.toString(), payment.usdtAmount.toString(), order.rate.toString(), edit.patch.confirmation, true);
+      }
+    }
+    if (!outgoing && statusName?.trim().toLowerCase() === 'релиз') {
+      if (edit?.statusChanged) {
+        if (Number(order.rubAmount) <= 0 || Number(order.rate) <= 0 || !order.payments.length) {
+          throw new BadRequestException('Для релиза нужны сумма заявки, курс и хотя бы один чек.');
+        }
+        if (order.payments.some((p: any) => !p.merchantId || p.coefficient == null || Number(p.usdtAmount) <= 0 || Number(p.rubAmount) <= 0)) {
+          throw new BadRequestException('Проверьте суммы и площадку каждого чека.');
+        }
+        checkRelease(totals.remainingRub, edit.auth.role, edit.patch.confirmation);
+      } else if (edit ? edit.patch.rate !== undefined || edit.patch.rubAmount !== undefined || edit.patch.shiftPeriod !== undefined : financialChange) {
+        throw new ConflictException('Перед изменением расчёта верните заявку в «Нерелиз».');
+      }
+    }
     return tx.sheetOrder.update({
       where: { id: orderId },
-      data: this.calculateOrderPayments(order, outgoing ? 'Передача заявки' : statusName),
+      data: totals,
       include: ORDER_INCLUDE,
     });
   }
@@ -1454,38 +1520,29 @@ export class SheetOrdersService {
     if (!order) throw new NotFoundException('Заявка не найдена');
     this.assertOrderEditable(auth, order);
 
+    checkReceipt(body.rubAmount, body.usdtAmount, order.rate.toString(), body.confirmation);
     let rate = body.rate ?? order.rate.toString();
-    let merchantId: string | null = null;
-    let merchantName: string | null = null;
-    let coefficient: string | null = null;
-    if (body.merchantId) {
-      const m = await this.prisma.orderMerchantConfig.findUnique({ where: { id: body.merchantId } });
-      if (!m) throw new BadRequestException('Указанный мерч не найден');
-      merchantId = m.id;
-      merchantName = m.name;
-      coefficient = resolveMerchantCoefficientForShift(
-        {
-          coefficient: m.coefficient.toString(),
-          nightCoefficient: m.nightCoefficient ? m.nightCoefficient.toString() : null,
-          morningCoefficient: m.morningCoefficient ? m.morningCoefficient.toString() : null,
-          eveningCoefficient: m.eveningCoefficient ? m.eveningCoefficient.toString() : null,
-        },
-        order.shiftPeriod,
-      );
-      if (!body.rate && m.defaultRate) {
-        rate = m.defaultRate.toString();
-      }
-    }
-
+    const merchantId = body.merchantId;
+    if (!merchantId) throw new BadRequestException('Выберите площадку');
+    const m = await this.prisma.orderMerchantConfig.findUnique({ where: { id: merchantId } });
+    if (!m || m.isActive === false) throw new BadRequestException('Выберите действующую площадку');
+    const merchantName = m.name;
+    const coefficient = resolveMerchantCoefficientForShift({
+      coefficient: m.coefficient.toString(),
+      nightCoefficient: m.nightCoefficient?.toString(),
+      morningCoefficient: m.morningCoefficient?.toString(),
+      eveningCoefficient: m.eveningCoefficient?.toString(),
+    }, order.shiftPeriod);
+    if (!body.rate && m.defaultRate) rate = m.defaultRate.toString();
     const paymentUsdt = sumScaled([body.usdtAmount], 4);
-    const effectiveUsdt =
-      coefficient !== null ? calculateSheetPaymentEffectiveUsdt(paymentUsdt, coefficient) : '0.0000';
+    const effectiveUsdt = calculateSheetPaymentEffectiveUsdt(paymentUsdt, coefficient);
     const bank =
       body.bankId !== undefined
         ? await this.resolveBank(body.bankId, body.bankName)
         : { bankId: order.bankId, bankName: body.bankName ?? order.bankName ?? null };
 
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      if (auth.role === EmployeeRole.EMPLOYEE && order.shiftId) await this.lockReceivingShift(tx, order.shiftId, auth.employeeId);
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
@@ -1556,28 +1613,23 @@ export class SheetOrdersService {
     let coefficient: string | null =
       payment.coefficient !== null && payment.coefficient !== undefined ? payment.coefficient.toString() : null;
     if (body.merchantId !== undefined) {
-      if (body.merchantId) {
-        const m = await this.prisma.orderMerchantConfig.findUnique({ where: { id: body.merchantId } });
-        if (!m) throw new BadRequestException('Указанный мерч не найден');
-        merchantId = m.id;
-        merchantName = m.name;
-        coefficient = resolveMerchantCoefficientForShift(
-          {
-            coefficient: m.coefficient.toString(),
-            nightCoefficient: m.nightCoefficient ? m.nightCoefficient.toString() : null,
-            morningCoefficient: m.morningCoefficient ? m.morningCoefficient.toString() : null,
-            eveningCoefficient: m.eveningCoefficient ? m.eveningCoefficient.toString() : null,
-          },
-          order.shiftPeriod,
-        );
-      } else {
-        merchantId = null;
-        merchantName = null;
-        coefficient = null;
-      }
+      const m = await this.prisma.orderMerchantConfig.findUnique({ where: { id: body.merchantId } });
+      if (!m || m.isActive === false) throw new BadRequestException('Выберите действующую площадку');
+      merchantId = m.id;
+      merchantName = m.name;
+      coefficient = resolveMerchantCoefficientForShift({
+        coefficient: m.coefficient.toString(),
+        nightCoefficient: m.nightCoefficient?.toString(),
+        morningCoefficient: m.morningCoefficient?.toString(),
+        eveningCoefficient: m.eveningCoefficient?.toString(),
+      }, order.shiftPeriod);
     }
-
     const nextUsdt = body.usdtAmount ?? payment.usdtAmount.toString();
+    const financialChange = body.rubAmount !== undefined || body.usdtAmount !== undefined || body.merchantId !== undefined || body.rate !== undefined;
+    if (financialChange) {
+      if (!merchantId || coefficient === null) throw new BadRequestException('Сначала выберите площадку');
+      checkReceipt(nextRub, nextUsdt, order.rate.toString(), body.confirmation);
+    }
     const effectiveUsdt =
       coefficient !== null ? calculateSheetPaymentEffectiveUsdt(nextUsdt, coefficient) : '0.0000';
     const bankUpdate =
@@ -1588,6 +1640,7 @@ export class SheetOrdersService {
           : null;
 
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      if (auth.role === EmployeeRole.EMPLOYEE && order.shiftId) await this.lockReceivingShift(tx, order.shiftId, auth.employeeId);
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
@@ -1657,7 +1710,7 @@ export class SheetOrdersService {
           status: body.status ?? payment.status,
         },
       });
-      return this.recalculateOrderPaymentsTx(tx, orderId);
+      return this.recalculateOrderPaymentsTx(tx, orderId, undefined, financialChange);
     });
 
     this.emitChange(orderId, updatedOrder.employeeId, paymentId, body.status !== undefined);
@@ -1678,6 +1731,7 @@ export class SheetOrdersService {
     if (!payment) throw new NotFoundException('Платёж не найден');
 
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      if (auth.role === EmployeeRole.EMPLOYEE && order.shiftId) await this.lockReceivingShift(tx, order.shiftId, auth.employeeId);
       if (typeof tx.$executeRawUnsafe === 'function') {
         await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
       }
@@ -1725,7 +1779,7 @@ export class SheetOrdersService {
     const shift = personal ? await this.prisma.shift.findFirst({
       where: { employeeId: auth.employeeId, status: { in: ['WORKING', 'ON_BREAK'] } },
     }) : null;
-    if (personal && (!shift || isShiftPeriodOver(shift.startedAt))) return [];
+    if (personal && !shift) return [];
     const items = await this.prisma.deletedSheetItem.findMany({
       where: shift ? { employeeId: auth.employeeId, shiftId: shift.id } : {},
       select: { id: true, kind: true, amount: true, orderNumber: true, employeeId: true, deletedAt: true },
@@ -1876,9 +1930,9 @@ export class SheetOrdersService {
       });
       if (!order) throw new NotFoundException('Заявка не найдена');
       this.assertOrderEditable(auth, order);
-      if (order.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан');
       if (body.targetEmployeeId) await this.assertNewRecipient(tx, order, body.targetEmployeeId);
       const totals = this.calculateOrderPayments(order, 'Передача заявки');
+      requireTransferBalance(totals.remainingRub);
       const res = await tx.sheetOrder.update({
         where: { id: orderId },
         data: {
@@ -1946,6 +2000,7 @@ export class SheetOrdersService {
       if (order.handoverState === 'TRANSFERRED') throw new ConflictException('Остаток уже передан');
       await this.assertNewRecipient(tx, order, body.targetEmployeeId);
       const totals = this.calculateOrderPayments(order, 'Передача заявки');
+      requireTransferBalance(totals.remainingRub);
       const res = await tx.sheetOrder.update({
         where: { id: orderId },
         data: {
@@ -2041,7 +2096,8 @@ export class SheetOrdersService {
       // Оставляем исходную заявку и все её чеки у передавшего сотрудника,
       // а получателю создаём новую заявку на оставшуюся сумму (остаток).
       const senderTotals = this.calculateOrderPayments(order, 'Передача заявки');
-      const transferRub = Number(senderTotals.remainingRub) > 0 ? senderTotals.remainingRub : '0.00';
+      const transferRub = senderTotals.remainingRub;
+      requireTransferBalance(transferRub);
       const rate = order.rate?.toString() ?? '0.0000';
       const totals = calculateSheetOrderVhod({
         rubAmount: transferRub,

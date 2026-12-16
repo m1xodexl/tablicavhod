@@ -187,6 +187,8 @@ export function SheetOrderPanel({
   const queryClient = useQueryClient();
   const pushToast = useWorkspaceStore((s) => s.pushToast);
 
+  const released = (order.statusWorkflowName ?? order.statusName)?.trim().toLowerCase() === 'релиз';
+  const isLead = useWorkspaceStore((s) => s.employeeRole === 'TEAM_LEAD');
   const [panelTab, setPanelTab] = useState<'info' | 'payments'>(initialTab);
   useEffect(() => {
     setPanelTab(initialTab);
@@ -237,7 +239,7 @@ export function SheetOrderPanel({
   const [payRub, setPayRub] = useState('');
   const [payUsdt, setPayUsdt] = useState('');
   const [payStatus, setPayStatus] = useState<SheetPaymentStatus>(SheetPaymentStatus.PAID);
-  const [payMerchantId, setPayMerchantId] = useState(merchants[0]?.id ?? '');
+  const [payMerchantId, setPayMerchantId] = useState('');
   const [payPhoneId, setPayPhoneId] = useState(order.phones[0]?.id ?? '');
   const [payComment, setPayComment] = useState('');
   const [lostDraft, setLostDraft] = useState<{
@@ -262,12 +264,6 @@ export function SheetOrderPanel({
     }
   }, [order, payPhoneId]);
 
-  useEffect(() => {
-    if (!payMerchantId && merchants.length > 0) {
-      setPayMerchantId(merchants[0]!.id);
-    }
-  }, [merchants, payMerchantId]);
-
   const syncAfterChange = (updated: SheetOrderDto) => {
     onOrderUpdated(updated);
     void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
@@ -283,6 +279,7 @@ export function SheetOrderPanel({
       }
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка обновления',
         description: err instanceof ApiError ? err.message : 'Не удалось обновить заявку',
@@ -326,7 +323,7 @@ export function SheetOrderPanel({
         rubAmount: payRub.replace(',', '.').trim(),
         usdtAmount: cleanUsdt,
         status: payStatus,
-        merchantId: payMerchantId || null,
+        merchantId: payMerchantId,
         bankId: selectedPhone?.bankId ?? order.bankId ?? null,
         bankName: selectedPhone?.bankName ?? order.bankName ?? null,
         requisite: selectedPhone ? (selectedPhone.requisite || selectedPhone.phone) : null,
@@ -335,6 +332,7 @@ export function SheetOrderPanel({
     },
     onSuccess: (res) => {
       syncAfterChange(res.order);
+      setPayMerchantId('');
       setPayRub('');
       setPayUsdt('');
       setPayStatus(SheetPaymentStatus.PAID);
@@ -342,6 +340,7 @@ export function SheetOrderPanel({
       pushToast({ title: 'Платёж добавлен', variant: 'success' });
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка платежа',
         description: err instanceof ApiError ? err.message : 'Проверьте сумму и курс',
@@ -357,6 +356,7 @@ export function SheetOrderPanel({
       syncAfterChange(res.order);
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.code === 'CANCELLED') return;
       pushToast({
         title: 'Ошибка изменения платежа',
         description: err instanceof ApiError ? err.message : undefined,
@@ -433,7 +433,7 @@ export function SheetOrderPanel({
           <div className={cn('order-panel-transfer', order.handoverState === 'TRANSFERRED'
             ? 'text-warning' : order.handoverState === 'CLAIMED' ? 'text-info' : 'text-accent')}>
             <ArrowRightLeft className="h-3 w-3 shrink-0" />
-            <span>{handoverLabel}</span>
+            <span>{handoverLabel}{order.handoverState === 'TRANSFERRED' && ' · Только просмотр'}</span>
           </div>
         )}
       </header>
@@ -483,6 +483,11 @@ export function SheetOrderPanel({
         </div>
       )}
 
+      {released && !readOnly && (
+        <p className="shrink-0 border-b border-border px-4 py-2 text-xs text-text-secondary">
+          Для исправления суммы, курса или чеков выберите «Нерелиз» в основной информации.
+        </p>
+      )}
       <fieldset disabled={readOnly} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
         {panelTab === 'info' && (
           <>
@@ -494,17 +499,17 @@ export function SheetOrderPanel({
             <div className="text-[11px] text-text-muted tabular-nums">{formatUsdt(order.usdtAmount)}</div>
           </div>
           <div>
-            <div className="text-[11px] text-text-muted">Оплачено / Остаток</div>
+            <div className="text-[11px] text-text-muted">Оплачено</div>
             <div className="text-[13px] font-medium tabular-nums text-success">
               {formatRub(order.paidRub)}
             </div>
             <div
               className={cn(
                 'text-[12px] font-semibold tabular-nums',
-                Number(order.remainingRub) > 0 ? 'text-warning' : 'text-text-muted',
+                Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-text-muted',
               )}
             >
-              Остаток: {formatRub(order.remainingRub)}
+              {Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'} {formatRub(Math.abs(Number(order.remainingRub)))}
             </div>
           </div>
           <div>
@@ -573,7 +578,7 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Статус</label>
-              <select aria-label="Статус" disabled={order.handoverState === 'TRANSFERRED'}
+              <select aria-label="Статус" disabled={updateOrderMut.isPending || order.handoverState === 'TRANSFERRED'}
                 value={order.statusId ?? ''}
                 onChange={(e) => updateOrderMut.mutate({ statusId: e.target.value || null })}
                 className={cn(
@@ -591,6 +596,9 @@ export function SheetOrderPanel({
                   </option>
                 ))}
               </select>
+              {!readOnly && !released && Number(order.remainingRub) < -1000 && (
+                <p className="mt-1 text-[11px] leading-4 text-warning">{isLead ? 'Проверьте перелив и выберите «Релиз» для подтверждения.' : 'Для релиза передайте тимлиду VH-ID из шапки заявки.'}</p>
+              )}
             </div>
           </div>
 
@@ -626,12 +634,12 @@ export function SheetOrderPanel({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Курс</label>
-              <Input aria-label="Курс"
+              <Input aria-label="Курс" disabled={released}
                 value={rate}
                 onChange={(e) => setRate(e.target.value)}
                 onBlur={() => {
                   const val = rate.replace(',', '.').trim();
-                  if (val && val !== order.rate) updateOrderMut.mutate({ rate: val });
+                  if (val && val !== order.rate) updateOrderMut.mutate({ rate: val }, { onError: () => setRate(order.rate) });
                 }}
                 placeholder="Курс"
                 className="h-[30px] text-[12px] tabular-nums"
@@ -639,12 +647,12 @@ export function SheetOrderPanel({
             </div>
             <div>
               <label className="block text-[11px] text-text-muted mb-1">Сумма заявки (RUB)</label>
-              <Input aria-label="Сумма заявки (RUB)"
+              <Input aria-label="Сумма заявки (RUB)" disabled={released}
                 value={rubAmount}
                 onChange={(e) => setRubAmount(e.target.value)}
                 onBlur={() => {
                   const val = rubAmount.replace(',', '.').trim();
-                  if (val && val !== order.rubAmount) updateOrderMut.mutate({ rubAmount: val });
+                  if (val && val !== order.rubAmount) updateOrderMut.mutate({ rubAmount: val }, { onError: () => setRubAmount(order.rubAmount) });
                 }}
                 className="h-[30px] text-[12px] tabular-nums"
               />
@@ -835,7 +843,7 @@ export function SheetOrderPanel({
         </div>
 
         {/* Передача заявки другому сотруднику */}
-        {!['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(order.handoverState ?? '') && (
+        {!released && Number(order.remainingRub) > 0 && !['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(order.handoverState ?? '') && (
           <div className="pt-2 border-t border-border space-y-2">
             {!handoverOpen ? (
               <Button
@@ -884,7 +892,7 @@ export function SheetOrderPanel({
             <h3 className="text-[13px] font-semibold text-text-primary">
               Платежи ({order.payments.length})
             </h3>
-            {Number(order.remainingRub) > 0 && (
+            {!released && !readOnly && Number(order.remainingRub) > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -975,7 +983,7 @@ export function SheetOrderPanel({
                       </select>
                       <button
                         type="button"
-                        onClick={() => deletePaymentMut.mutate(p.id)}
+                        disabled={released} onClick={() => deletePaymentMut.mutate(p.id)}
                         className={cn('p-1 shrink-0', isLost ? 'text-danger hover:text-text-primary' : 'text-text-muted hover:text-danger')}
                         title="Удалить платёж"
                       >
@@ -987,11 +995,12 @@ export function SheetOrderPanel({
                   <div className="payment-fields grid grid-cols-3 gap-1.5">
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Рубли</label>
-                      <input aria-label="Рубли"
+                      <input aria-label="Рубли" disabled={released}
                         defaultValue={p.rubAmount}
                         key={`rub-${p.id}-${p.rubAmount}`}
                         onBlur={(e) => {
                           const val = e.target.value.replace(',', '.').trim();
+                          e.target.value = p.rubAmount;
                           if (val && val !== p.rubAmount) {
                             updatePaymentMut.mutate({ paymentId: p.id, patch: { rubAmount: val } });
                           }
@@ -1001,12 +1010,13 @@ export function SheetOrderPanel({
                     </div>
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Доллары $</label>
-                      <input aria-label="Доллары $"
+                      <input aria-label="Доллары $" disabled={released}
                         defaultValue={initUsdtDisplay}
                         key={`usdt-${p.id}-${p.usdtAmount}-${p.isAutoUsdt}`}
                         onBlur={(e) => {
                           const val = e.target.value.replace(',', '.').trim();
-                           if (val && val !== initUsdtDisplay) {
+                          e.target.value = initUsdtDisplay;
+                          if (val && val !== initUsdtDisplay) {
                             updatePaymentMut.mutate({ paymentId: p.id, patch: { usdtAmount: val, isAutoUsdt: false } });
                           }
                         }}
@@ -1015,12 +1025,12 @@ export function SheetOrderPanel({
                     </div>
                     <div>
                       <label className="block text-[10px] text-text-muted mb-0.5">Площадка</label>
-                      <select aria-label="Площадка"
+                      <select aria-label="Площадка" disabled={released}
                         value={p.merchantId ?? ''}
                         onChange={(e) =>
                           updatePaymentMut.mutate({
                             paymentId: p.id,
-                            patch: { merchantId: e.target.value || null },
+                            patch: { merchantId: e.target.value },
                           })
                         }
                         className={cn(
@@ -1028,7 +1038,7 @@ export function SheetOrderPanel({
                           !p.merchantId ? 'border-warning/70 text-warning' : 'border-border',
                         )}
                       >
-                        <option value="">— Выберите площадку —</option>
+                        <option value="" disabled>Площадка</option>
                         {merchants.map((m) => {
                           const shiftCoef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
                           return (
@@ -1052,7 +1062,7 @@ export function SheetOrderPanel({
             </div>
           )}
 
-          {/* Удобная форма добавления платежа */}
+          {!released && !readOnly && (
           <div className="rounded-lg border border-border bg-elevated p-3 space-y-2">
             <div className="flex items-center justify-between">
               <div className="text-[12px] font-medium text-text-primary">Добавить платёж</div>
@@ -1073,7 +1083,7 @@ export function SheetOrderPanel({
                 value={payRub}
                  onChange={(e) => setPayRub(e.target.value)}
                 onKeyDown={(e) => {
-                   if (e.key === 'Enter' && payRub.trim() && payUsdt.trim() && !addPaymentMut.isPending) {
+                   if (e.key === 'Enter' && payRub.trim() && payUsdt.trim() && selectedMerchant && !addPaymentMut.isPending) {
                     addPaymentMut.mutate();
                   }
                 }}
@@ -1087,11 +1097,12 @@ export function SheetOrderPanel({
                 className="h-[32px] text-[12px] tabular-nums"
               />
               <select
+                aria-label="Площадка нового платежа" required
                 value={payMerchantId}
                 onChange={(e) => setPayMerchantId(e.target.value)}
                 className="h-[32px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
               >
-                <option value="">— Выберите площадку —</option>
+                <option value="" disabled>Площадка</option>
                 {merchants.map((m) => {
                   const shiftCoef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
                   return (
@@ -1141,7 +1152,7 @@ export function SheetOrderPanel({
               <Button
                 size="sm"
                 variant="primary"
-                 disabled={!payRub.trim() || !payUsdt.trim() || addPaymentMut.isPending}
+                 disabled={!payRub.trim() || !payUsdt.trim() || !selectedMerchant || addPaymentMut.isPending}
                 onClick={() => addPaymentMut.mutate()}
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1149,6 +1160,7 @@ export function SheetOrderPanel({
               </Button>
             </div>
           </div>
+          )}
         </div>
         )}
       </fieldset>

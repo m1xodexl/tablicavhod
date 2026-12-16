@@ -453,7 +453,7 @@ export function DailyPage() {
   const query = useQuery({
     queryKey: ['work-daily', day, role, current],
     queryFn: () => api.get<Report>('/work/daily?day=' + day),
-    refetchInterval: day === today() ? 30000 : false,
+    refetchInterval: (q) => q.state.data?.savedAt ? false : 30000,
   });
   const comparison = useQuery({
     queryKey: ['work-performance', day, days],
@@ -469,7 +469,9 @@ export function DailyPage() {
           <p className="text-xs text-text-secondary mt-1">
             {data?.savedAt
               ? 'Сохранён ' + displayTime(data.savedAt, true) + ' МСК'
-              : 'За текущие сутки. Итог сохраняется автоматически в полночь по Москве.'}
+              : day === current
+                ? 'Итог сохранится после полуночи, когда закроются смены с заявками за этот день.'
+                : 'Предварительный итог. Открытые смены ещё могут добавить чеки.'}
           </p>
         </div>
         {date}

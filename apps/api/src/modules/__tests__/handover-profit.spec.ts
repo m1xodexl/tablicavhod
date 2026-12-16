@@ -35,6 +35,27 @@ function setup() {
 }
 
 describe('Прибыль при передаче остатка', () => {
+  it('не передаёт нулевой и отрицательный остаток', async () => {
+    const { source, service } = setup();
+    for (const amount of ['50000', '52000']) {
+      source.payments[0]!.rubAmount = amount;
+      await expect(service.initiateHandover(sender as any, source.id, {})).rejects.toThrow('Нет остатка');
+    }
+  });
+
+  it('запрещает правки, новые чеки и удаление после принятия остатка', async () => {
+    const { source, service } = setup();
+    await service.initiateHandover(sender as any, source.id, {});
+    await service.claimHandover(recipient as any, source.id);
+    for (const edit of [
+      () => service.update(sender as any, source.id, { rubAmount: '100' }),
+      () => service.addPayment(sender as any, source.id, { merchantId: 'm', rubAmount: '1', usdtAmount: '1' }),
+      () => service.updatePayment(sender as any, source.id, 'p', { rubAmount: '50' }),
+      () => service.deletePayment(sender as any, source.id, 'p'),
+      () => service.remove(sender as any, source.id),
+    ]) await expect(edit()).rejects.toThrow('уже передан');
+  });
+
   it.each(['open', 'assign', 'legacy'])('разделяет чеки и прибыль при передаче через %s', async (path) => {
     const { source, service } = setup();
     const expected = { profitUsdt: '10.0000', profitRub: '1000.00', personalProfitUsdt: '2.0000' };

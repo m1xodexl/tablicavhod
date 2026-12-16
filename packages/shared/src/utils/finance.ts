@@ -519,6 +519,24 @@ export function calculatePaidTurnoverUsdt(paidRub: number, orderRate: number): n
  * - Разбивка по источникам: Оборот = SUM(usdtAmount заявок = N), Ордеров = COUNTIFS(Релиз)
  * - Прибыль с постов (Постоянник + ТГ)
  */
+export function releaseDifferences(rows: Array<{
+  remainingRub: string;
+  statusName?: string | null;
+  statusWorkflowName?: string | null;
+  handoverState?: string | null;
+}>) {
+  let under = 0n;
+  let over = 0n;
+  for (const row of rows) {
+    if ((row.statusWorkflowName ?? row.statusName)?.trim().toLowerCase() !== 'релиз' ||
+        ['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(row.handoverState ?? '')) continue;
+    const value = toScaledInt(row.remainingRub, 2);
+    if (value > 0n) under += value;
+    else over -= value;
+  }
+  return { underfillRub: fromScaledInt(under, 2), overfillRub: fromScaledInt(over, 2) };
+}
+
 export function aggregateVhodAnalytics(
   items: Array<{
     rubAmount: string;
@@ -531,6 +549,7 @@ export function aggregateVhodAnalytics(
     personalProfitUsdt: string;
     statusName: string | null;
     statusWorkflowName?: string | null;
+    handoverState?: string | null;
     sourceName: string | null;
     hasIncompleteCalculation?: boolean;
     payments: Array<{
@@ -604,13 +623,14 @@ export function aggregateVhodAnalytics(
     totalTurnoverUsdt += turnoverUsdtForRow;
     totalSourcesTurnoverUsdt += orderUsdt;
     totalPaidRub += paid;
-    totalRemainingRub += rem;
+
     totalProfitRub += Number(item.profitRub);
     totalProfitUsdt += pUsdt;
     totalPersonalProfitUsdt += persUsdt;
 
     const stLower = (item.statusWorkflowName ?? item.statusName ?? '').trim().toLowerCase();
     const isReleased = stLower === 'релиз';
+    if (!isReleased && item.handoverState !== 'TRANSFERRED' && rem > 0) totalRemainingRub += rem;
     if (isReleased) {
       releasedOrdersCount += 1;
     } else if (stLower.includes('нерелиз') || stLower.includes('передача')) {
@@ -700,6 +720,7 @@ export function aggregateVhodAnalytics(
     totalTurnoverUsdt: totalTurnoverUsdt.toFixed(2),
     totalPaidRub: totalPaidRub.toFixed(2),
     totalRemainingRub: totalRemainingRub.toFixed(2),
+    ...releaseDifferences(items),
     totalProfitRub: totalProfitRub.toFixed(2),
     totalProfitUsdt: totalProfitUsdt.toFixed(2),
     totalPersonalProfitUsdt: totalPersonalProfitUsdt.toFixed(2),

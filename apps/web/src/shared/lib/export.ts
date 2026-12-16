@@ -280,6 +280,10 @@ export function exportShiftSummaryXlsx(report: ShiftSummaryDto): void {
     { Показатель: 'Оборот заявок (RUB)', Значение: report.sheetOrdersRub ?? '0.00' },
     { Показатель: 'Объём заявок (USDT)', Значение: report.sheetOrdersUsdt ?? '0.0000' },
     { Показатель: 'Прибыль по заявкам (USDT)', Значение: report.sheetOrdersProfitUsdt ?? '0.0000' },
+    ...(report.underfillRub == null ? [] : [
+      { Показатель: 'Недоливы (RUB)', Значение: report.underfillRub },
+      { Показатель: 'Переливы (RUB)', Значение: report.overfillRub ?? '0.00' },
+    ]),
   ];
 
   const ws = XLSX.utils.json_to_sheet(rows);
@@ -322,6 +326,10 @@ export function exportAdminShiftReportXlsx(detail: AdminShiftReportDetailDto): v
     { Показатель: 'Оборот RUB (закрыто)', Значение: summary.closedRub },
     { Показатель: 'Оборот USDT', Значение: summary.totalTurnoverUsdt },
     { Показатель: 'Остаток RUB', Значение: summary.totalRemainingRub },
+    ...(summary.underfillRub == null ? [] : [
+      { Показатель: 'Недоливы (RUB)', Значение: summary.underfillRub },
+      { Показатель: 'Переливы (RUB)', Значение: summary.overfillRub ?? '0.00' },
+    ]),
     {
       Показатель: summary.incompleteOrdersCount > 0 ? 'Прибыль USDT (НЕПОЛНЫЙ РАСЧЁТ)' : 'Прибыль USDT',
       Значение: summary.totalProfitUsdt,

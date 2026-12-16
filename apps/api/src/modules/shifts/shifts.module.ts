@@ -1,4 +1,5 @@
 import {
+  Body,
   ConflictException,
   Controller,
   ForbiddenException,
@@ -18,11 +19,11 @@ import {
   SheetOrderDto,
   SheetPaymentStatus,
   aggregateVhodAnalytics,
-  getShiftPeriodFromDate,
-  isShiftPeriodOver,
+  releaseDifferences,
   parseCalendarDateBoundary,
   sumScaled,
 } from '@processing/shared';
+import { z } from 'zod';
 import { Subject } from 'rxjs';
 import {
   AuthenticatedContext,
@@ -31,6 +32,7 @@ import {
   Roles,
   RolesGuard,
   SessionGuard,
+  ZodValidationPipe,
 } from '../../common/auth-and-validation';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.module';
@@ -98,7 +100,6 @@ export class ShiftsService {
       shiftPeriod: shift.shiftPeriod ?? null,
       shiftPeriodNeedsReview: shift.shiftPeriod === null,
       startedAt: shift.startedAt.toISOString(),
-      periodEnded: isShiftPeriodOver(shift.startedAt),
       endedAt: null,
       breaks: shift.breaks.map((b) => ({
         id: b.id,
@@ -110,7 +111,7 @@ export class ShiftsService {
     };
   }
 
-  async startShift(employeeId: string) {
+  async startShift(employeeId: string, shiftPeriod: SheetShiftPeriod) {
     const emp = await this.prisma.employee?.findUnique?.({
       where: { id: employeeId },
       select: { role: true },
@@ -127,15 +128,13 @@ export class ShiftsService {
         include: { breaks: { orderBy: { startedAt: 'asc' } } },
       });
       if (existing) {
-        const shift = this.describeShift(existing);
-        if (shift.periodEnded) {
-          throw new ConflictException('Период закончился. Завершите предыдущую смену и начните новую.');
+        if (existing.shiftPeriod !== shiftPeriod) {
+          throw new ConflictException('Сначала завершите открытую смену.');
         }
-        return { resumed: true, shift };
+        return { resumed: true, shift: this.describeShift(existing) };
       }
 
       const startedAt = new Date();
-      const shiftPeriod = getShiftPeriodFromDate(startedAt);
       const shift = await tx.shift.create({
         data: { employeeId, status: ShiftStatus.WORKING, shiftPeriod, startedAt },
         include: { breaks: true },
@@ -256,7 +255,10 @@ export class ShiftsService {
       db.systemSettings.findFirst(),
       db.sheetOrder.findMany({
         where: { shiftId },
-        select: { rubAmount: true, usdtAmount: true, profitUsdt: true },
+        select: {
+          rubAmount: true, usdtAmount: true, profitUsdt: true, remainingRub: true, handoverState: true,
+          status: { select: { workflowName: true, name: true } },
+        },
       }),
     ]);
     if (!shift) throw new NotFoundException('Смена не найдена');
@@ -300,6 +302,11 @@ export class ShiftsService {
       sheetOrdersRub,
       sheetOrdersUsdt,
       sheetOrdersProfitUsdt,
+      ...releaseDifferences(sheetOrders.map(o => ({
+        remainingRub: o.remainingRub?.toString() ?? '0',
+        handoverState: o.handoverState,
+        statusName: o.status?.workflowName ?? o.status?.name,
+      }))),
     };
   }
 
@@ -497,6 +504,7 @@ export class ShiftsService {
         statusId: row.statusId ?? null,
         statusName: row.status?.name ?? null,
         statusWorkflowName: row.status?.workflowName ?? null,
+        handoverState: row.handoverState,
         statusColor: row.status?.color ?? null,
         accountId: row.accountId ?? null,
         accountName: row.account?.name ?? row.accountName ?? null,
@@ -663,8 +671,12 @@ export class ShiftsController {
   }
 
   @Post('start')
-  start(@CurrentEmployee() auth: AuthenticatedContext) {
-    return this.shifts.startShift(auth.employeeId);
+  start(
+    @CurrentEmployee() auth: AuthenticatedContext,
+    @Body(new ZodValidationPipe(z.object({ shiftPeriod: z.nativeEnum(SheetShiftPeriod) })))
+    body: { shiftPeriod: SheetShiftPeriod },
+  ) {
+    return this.shifts.startShift(auth.employeeId, body.shiftPeriod);
   }
 
   @Get(':id/finish-check')

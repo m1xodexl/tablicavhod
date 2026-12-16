@@ -23,6 +23,7 @@ import {
   SHEET_SHIFT_PERIOD_LABELS,
   SheetOrderDto,
   ShiftDto,
+  SheetShiftPeriod,
   formatDateTime,
   formatRub,
   formatUsdt,
@@ -98,7 +99,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
   });
 
   const startShiftMut = useMutation({
-    mutationFn: () => api.post('/shifts/start', {}),
+    mutationFn: (shiftPeriod: SheetShiftPeriod) => api.post('/shifts/start', { shiftPeriod }),
     onSuccess: () => {
       setStartShiftModalOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['shifts'] });
@@ -589,8 +590,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                       <Button
                         size="sm"
                         variant="primary"
-                        disabled={claimMut.isPending || shift?.periodEnded}
-                        title={shift?.periodEnded ? 'Завершите предыдущую смену и начните новую' : undefined}
+                        disabled={claimMut.isPending}
                         onClick={() => {
                           if (!shift) {
                             setStartShiftModalOpen(true);
@@ -611,11 +611,11 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
       </div>
       )}
 
-      <StartShiftModal
+      <StartShiftModal key={String(startShiftModalOpen)}
         open={startShiftModalOpen}
         isPending={startShiftMut.isPending}
         onClose={() => setStartShiftModalOpen(false)}
-        onConfirm={() => startShiftMut.mutate()}
+        onConfirm={(period) => startShiftMut.mutate(period)}
       />
     </div>
   );
