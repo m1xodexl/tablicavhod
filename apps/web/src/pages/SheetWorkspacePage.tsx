@@ -1,4 +1,5 @@
 import { OrderElapsed } from '../widgets/Elapsed';
+import { OrderProgress } from '../widgets/OrderProgress';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -23,7 +24,6 @@ import {
   Filter,
 } from '../shared/ui/icons';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -49,6 +49,11 @@ import {
 import { api, ApiError } from '../shared/api/client';
 import { getDictBadgeClass, getDictOptionColor } from '../shared/lib/colors';
 import { formatSheetOrdersForClipboard } from '../shared/lib/clipboard';
+import { submitReceipt } from '../shared/api/submitReceipt';
+import {
+  existingReceiptRecipient, newReceiptRecipient, receiptPhoneId, receiptPhoneLabel, rowRecipient,
+  receiptRub, receiptUsdt, withReceiptId, type ReceiptAttempt,
+} from '../shared/lib/receiptInput';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
 import { Button, Input, Modal, cn } from '../shared/ui/primitives';
 import { LostCaseModal, LostCasePreviewInfo } from '../widgets/LostCaseModal';
@@ -62,7 +67,11 @@ interface DictionariesResponse {
   merchants: OrderMerchantConfigDto[];
 }
 
+const quickLabels = { all: 'Все', working: 'В работе', handover: 'Переданы', released: 'Релиз', lost: 'С потеряшкой' };
+type QuickFilter = keyof typeof quickLabels;
+
 interface SheetOrdersResponse {
+  quickCounts: Record<QuickFilter, number>;
   items: SheetOrderDto[];
   summary: SheetShiftSummaryDto;
   totalItems: number;
@@ -193,47 +202,39 @@ function InlinePaymentRow({
   index: number;
   merchants: OrderMerchantConfigDto[];
   disabled?: boolean;
-  onSave: (patch: Record<string, unknown>) => void;
+  onSave: (patch: Record<string, unknown>, onError?: () => void) => void;
   onRequestLost: () => void;
   onOpenPanel: () => void;
 }) {
   const [rub, setRub] = useState(payment.rubAmount);
   const [usdt, setUsdt] = useState(payment.usdtAmount);
+  const [failedRub, setFailedRub] = useState(false);
+  const [failedUsdt, setFailedUsdt] = useState(false);
 
-  useEffect(() => {
-    setRub(payment.rubAmount);
-    setUsdt(payment.usdtAmount);
-  }, [payment.rubAmount, payment.usdtAmount]);
+  useEffect(() => setRub(payment.rubAmount), [payment.rubAmount]);
+  useEffect(() => setUsdt(payment.usdtAmount), [payment.usdtAmount]);
 
   const isLost = payment.status === SheetPaymentStatus.LOST;
   const locked = disabled || (order.statusWorkflowName ?? order.statusName)?.trim().toLowerCase() === 'релиз';
+  const cleanRub = receiptRub(rub);
+  const cleanUsdt = receiptUsdt(usdt);
+  const invalidRub = (!cleanRub || failedRub) && rub !== payment.rubAmount;
+  const invalidUsdt = (!cleanUsdt || failedUsdt) && usdt !== payment.usdtAmount;
 
   const commitRub = () => {
-    const clean = rub.replace(',', '.').replace(/\s+/g, '').trim();
-    if (!clean || clean === payment.rubAmount) {
-      setRub(payment.rubAmount);
-      return;
-    }
-    if (!/^\d+(\.\d{1,2})?$/.test(clean)) {
-      setRub(payment.rubAmount);
-      return;
-    }
-    setRub(payment.rubAmount);
-    onSave({ rubAmount: clean });
+    if (!cleanRub) return;
+    setRub(cleanRub);
+    setFailedRub(false);
+    if (cleanRub !== payment.rubAmount) onSave({ rubAmount: cleanRub }, () => setFailedRub(true));
   };
 
   const commitUsdt = () => {
-    const clean = usdt.replace(',', '.').replace(/\s+/g, '').trim();
-    if (!clean || clean === payment.usdtAmount) {
-      setUsdt(payment.usdtAmount);
-      return;
+    if (!cleanUsdt) return;
+    setUsdt(cleanUsdt);
+    setFailedUsdt(false);
+    if (cleanUsdt !== payment.usdtAmount) {
+      onSave({ usdtAmount: cleanUsdt, isAutoUsdt: false }, () => setFailedUsdt(true));
     }
-    if (!/^\d+(\.\d{1,12})?$/.test(clean)) {
-      setUsdt(payment.usdtAmount);
-      return;
-    }
-    setUsdt(payment.usdtAmount);
-    onSave({ usdtAmount: clean, isAutoUsdt: false });
   };
 
   return (
@@ -262,6 +263,7 @@ function InlinePaymentRow({
           value={rub}
           disabled={locked}
           aria-label={`Рубли чека ${index + 1}`}
+          aria-invalid={invalidRub}
           onChange={(e) => setRub(e.target.value)}
           onBlur={commitRub}
           onKeyDown={(e) => {
@@ -279,6 +281,7 @@ function InlinePaymentRow({
           value={usdt}
           disabled={locked}
           aria-label={`USDT чека ${index + 1}`}
+          aria-invalid={invalidUsdt}
           onChange={(e) => setUsdt(e.target.value)}
           onBlur={commitUsdt}
           onKeyDown={(e) => {
@@ -350,12 +353,29 @@ function InlinePaymentRow({
       >
         Карточка
       </button>
+      {(invalidRub || invalidUsdt) && (
+        <span className="text-warning" role="alert">
+          Проверьте сумму {invalidRub ? 'в рублях' : 'USDT'}. Изменения не сохранены.
+        </span>
+      )}
     </div>
   );
 }
 
+interface NewReceiptPayload {
+  rubAmount: string;
+  usdtAmount: string;
+  merchantId: string;
+  status: SheetPaymentStatus;
+  phoneId?: string;
+  clientRequestId: string;
+  platformOrderId?: string | null;
+  comment?: string | null;
+}
+
 function InlineNewPaymentRow({
   order,
+  viewedId,
   merchants,
   isPending,
   onAdd,
@@ -364,62 +384,67 @@ function InlineNewPaymentRow({
   order: SheetOrderDto;
   merchants: OrderMerchantConfigDto[];
   isPending: boolean;
-  onAdd: (payload: {
-    rubAmount: string;
-    usdtAmount: string;
-    merchantId: string | null;
-    status: SheetPaymentStatus;
-  }) => void;
+  viewedId?: string;
+  onAdd: (payload: NewReceiptPayload) => void;
   onCancel: () => void;
 }) {
-  const [rub, setRub] = useState(Number(order.remainingRub) > 0 ? order.remainingRub : '');
+  const [rub, setRub] = useState('');
   const [usdt, setUsdt] = useState('');
   const [merchantId, setMerchantId] = useState('');
   const [status, setStatus] = useState<SheetPaymentStatus>(SheetPaymentStatus.PAID);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [automaticId, setAutomaticId] = useState<string | null>(null);
+  const attempt = useRef<ReceiptAttempt | null>(null);
+  const phoneId = receiptPhoneId(order.phones, selectedId ?? (order.phones.length === 1 ? automaticId : null));
+  const removedRecipient = !order.phones.length && (selectedId !== null || automaticId !== null);
+
+  useEffect(() => {
+    // A sole recipient is not an explicit choice when a second one appears.
+    if (selectedId === null && phoneId) setAutomaticId(phoneId);
+    if (selectedId && !phoneId) setSelectedId('');
+  }, [selectedId, phoneId]);
 
   const selectedMerchant = merchants.find((m) => m.id === merchantId);
   const previewCoef = selectedMerchant
     ? resolveMerchantCoefficientForShift(selectedMerchant, order.shiftPeriod)
     : null;
 
+  const cleanRub = receiptRub(rub);
+  const cleanUsdt = receiptUsdt(usdt);
   const submit = () => {
-    const cleanRub = rub.replace(',', '.').replace(/\s+/g, '').trim();
-    const cleanUsdt = usdt.replace(',', '.').replace(/\s+/g, '').trim();
-    if (!/^\d+(\.\d{1,2})?$/.test(cleanRub) || Number(cleanRub) <= 0) return;
-    if (!/^\d+(\.\d{1,12})?$/.test(cleanUsdt) || Number(cleanUsdt) <= 0) return;
-    if (!selectedMerchant) return;
-    onAdd({
+    if (isPending || Number(order.rate) <= 0 || !cleanRub || !cleanUsdt || !selectedMerchant || phoneId === null || removedRecipient) return;
+    onAdd(withReceiptId(attempt, {
       rubAmount: cleanRub,
       usdtAmount: cleanUsdt,
       merchantId,
       status,
-    });
+      ...(phoneId && { phoneId }),
+    }));
   };
 
-  const cleanRub = rub.replace(',', '.').replace(/\s+/g, '').trim();
-  const cleanUsdt = usdt.replace(',', '.').replace(/\s+/g, '').trim();
-  const isValidRub = /^\d+(\.\d{1,2})?$/.test(cleanRub) && Number(cleanRub) > 0;
-  const isValidUsdt = /^\d+(\.\d{1,12})?$/.test(cleanUsdt) && Number(cleanUsdt) > 0;
-  const paymentHint = !isValidRub
-    ? 'Введите сумму в рублях больше нуля'
-    : !isValidUsdt
-      ? 'Введите сумму USDT с чека больше нуля'
-      : !selectedMerchant ? 'Выберите площадку' : null;
+  const paymentHint = Number(order.rate) <= 0 ? 'Укажите курс заявки'
+    : removedRecipient ? 'Реквизит удалён. Добавьте реквизит в карточке или отмените ввод чека.'
+    : !cleanRub
+    ? 'Укажите положительную сумму в рублях, до 2 знаков после запятой'
+    : !cleanUsdt
+      ? 'Укажите сумму USDT от 0,00005, до 12 знаков после запятой'
+      : phoneId === null ? 'Выберите реквизит для чека' : null;
 
   return (
     <div className="workspace-payment-enter rounded-lg border border-border bg-surface px-3 py-3 text-[12px]">
       <div className="mb-2.5 text-[12px] font-semibold text-text-primary">Новый чек</div>
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2.5">
+      <fieldset disabled={isPending} className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2.5">
         <label className="flex w-[130px] flex-col gap-1">
           <span className="text-[11px] font-medium text-text-secondary">Рубли</span>
           <input
             type="text"
             inputMode="decimal"
             value={rub}
+            autoComplete="off"
             onChange={(e) => setRub(e.target.value)}
             placeholder="Сумма в ₽"
             aria-label="Сумма нового платежа в рублях"
-            aria-describedby={!isValidRub ? `payment-hint-${order.id}` : undefined}
+            aria-describedby={!cleanRub ? `payment-hint-${order.id}` : undefined}
             className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] tabular-nums text-text-primary focus:border-accent focus:outline-none"
           />
         </label>
@@ -432,19 +457,23 @@ function InlineNewPaymentRow({
             onChange={(e) => setUsdt(e.target.value)}
             placeholder="Сумма в USDT"
             aria-label="Сумма нового платежа в USDT"
-            aria-describedby={isValidRub && !isValidUsdt ? `payment-hint-${order.id}` : undefined}
+            aria-describedby={cleanRub && !cleanUsdt ? `payment-hint-${order.id}` : undefined}
             className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] tabular-nums text-text-primary focus:border-accent focus:outline-none"
           />
         </label>
         <label className="flex min-w-[180px] flex-col gap-1">
-          <span className="text-[11px] font-medium text-text-secondary">Площадка</span>
+          <span className={cn('text-[11px] font-medium', selectedMerchant ? 'text-text-secondary' : 'text-warning')}>
+            {selectedMerchant ? 'Площадка' : 'Выберите площадку'}
+          </span>
           <select
             value={merchantId}
             onChange={(e) => setMerchantId(e.target.value)}
             aria-label="Площадка нового платежа"
+            required
+            aria-invalid={!selectedMerchant}
             className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] text-text-primary focus:border-accent focus:outline-none"
           >
-            <option value="" disabled>Выберите площадку</option>
+            <option value="" disabled>Не выбрана</option>
             {merchants.map((m) => {
               const coef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
               return <option key={m.id} value={m.id}>{m.name} (×{Number(coef)})</option>;
@@ -463,14 +492,38 @@ function InlineNewPaymentRow({
             <option value={SheetPaymentStatus.LOST}>Потеряшка</option>
           </select>
         </label>
-        <Button size="sm" variant="primary" disabled={isPending || !isValidRub || !isValidUsdt || !selectedMerchant} onClick={submit} className="h-9 px-4">
+        {order.phones.length > 0 && (
+          <label className="flex min-w-0 max-w-full flex-[1_1_300px] flex-col gap-1">
+            <span className="text-[11px] font-medium text-text-secondary">Реквизит</span>
+            <select
+              value={phoneId ?? ''}
+              onChange={(e) => setSelectedId(e.target.value)}
+              aria-label="Реквизит нового платежа"
+              data-chosen={Boolean(phoneId)}
+              required
+              className="h-9 w-full rounded-md border border-border bg-bg px-2.5 text-[12px] text-text-primary"
+            >
+              <option value="" disabled>Выберите реквизит</option>
+              {order.phones.map((phone, index) => (
+                <option key={phone.id} value={phone.id}>{index + 1}. {receiptPhoneLabel({ ...phone, fullName: newReceiptRecipient(order, phone.id).fullName })}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <Button size="sm" variant="primary" disabled={isPending || !selectedMerchant || !!paymentHint} onClick={submit} className="h-9 px-4">
           {isPending ? 'Добавление…' : 'Добавить'}
         </Button>
         <Button size="sm" variant="ghost" disabled={isPending} onClick={onCancel} className="h-9">
           Отмена
         </Button>
-      </div>
+      </fieldset>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-text-secondary" aria-live="polite">
+        {phoneId && order.phones.length > 1 && (
+          <span className={phoneId === viewedId ? 'text-accent' : 'text-warning'}>
+            Чек на реквизит №{order.phones.findIndex(p => p.id === phoneId) + 1}
+            {phoneId !== viewedId && ' · В строке выбран другой реквизит'}
+          </span>
+        )}
         {previewCoef !== null && <span>Коэффициент {Number(previewCoef).toLocaleString('ru-RU', { maximumFractionDigits: 4 })}</span>}
         {paymentHint && <span id={`payment-hint-${order.id}`}>{paymentHint}</span>}
       </div>
@@ -503,23 +556,19 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const [employeeId, setEmployeeId] = useState('');
   const [shiftScope, setShiftScope] = useState<'current' | 'all'>(isManager && !ownOrders ? 'all' : 'current');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
+  const leaveGuard = useRef<(() => boolean) | null>(null);
   const [panelInitialTab, setPanelInitialTab] = useState<'info' | 'payments'>('info');
-  const [openPhonesOrderId, setOpenPhonesOrderId] = useState<string | null>(null);
-  const [phoneMenuPosition, setPhoneMenuPosition] = useState({ top: 0, left: 0 });
+  const [shownPhones, setShownPhones] = useState<Record<string, string>>({});
   const [expandedPaymentOrderIds, setExpandedPaymentOrderIds] = useState<Record<string, boolean>>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [onlyLost, setOnlyLost] = useState(false);
+  const [quick, setQuick] = useState<QuickFilter>('all');
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [lostDraft, setLostDraft] = useState<{
     mode: 'existing' | 'new';
     orderId: string;
     paymentId?: string;
-    newPayload?: {
-      rubAmount: string;
-      usdtAmount: string;
-      merchantId: string | null;
-      status: SheetPaymentStatus;
-    };
+    newPayload?: NewReceiptPayload;
     preview: LostCasePreviewInfo;
   } | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -533,18 +582,18 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
 
   useEffect(() => {
     setPage(1);
-  }, [shiftScope, debouncedSearch, sourceId, statusId, accountId, employeeId, onlyLost]);
-
-  useEffect(() => {
-    if (!orderIdParam) return;
-    setSelectedOrderId(orderIdParam);
-    setPanelInitialTab(tabParam === 'payments' ? 'payments' : 'info');
-  }, [orderIdParam, tabParam]);
+  }, [shiftScope, debouncedSearch, sourceId, statusId, accountId, employeeId, quick]);
 
   const openOrder = (id: string, tab: 'info' | 'payments' = 'info') => {
+    if (id !== selectedOrderId && leaveGuard.current?.() === false) return;
+    setCreatedOrderId(null);
     setPanelInitialTab(tab);
     setSelectedOrderId(id);
   };
+
+  useEffect(() => {
+    if (orderIdParam) openOrder(orderIdParam, tabParam === 'payments' ? 'payments' : 'info');
+  }, [orderIdParam, tabParam]);
 
   const toggleOrderPayments = (id: string) => {
     setExpandedPaymentOrderIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -557,32 +606,21 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
     );
   };
 
-  useEffect(() => {
-    if (!openPhonesOrderId) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest('[data-phone-menu]')) return;
-      setOpenPhonesOrderId(null);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenPhonesOrderId(null);
-    };
-    const onScroll = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('[data-phone-menu="panel"]')) return;
-      setOpenPhonesOrderId(null);
-    };
-    const onResize = () => setOpenPhonesOrderId(null);
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onResize);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [openPhonesOrderId]);
+  function recipientSwitch(order: SheetOrderDto, activeId?: string) {
+    if (order.phones.length < 2) return null;
+    return (
+      <div className="recipient-switch" role="group" aria-label={'Реквизиты заявки №' + visibleNumber(order)}>
+        {order.phones.map((item, index) => (
+          <button type="button" key={item.id} aria-pressed={item.id === activeId}
+            aria-label={'Реквизит ' + (index + 1)}
+            title={receiptPhoneLabel({ ...item, fullName: newReceiptRecipient(order, item.id).fullName })}
+            onClick={() => setShownPhones(prev => ({ ...prev, [order.id]: item.id }))}>
+            {index + 1}
+          </button>
+        ))}
+      </div>
+    );
+  }
 
   const { data: dicts } = useQuery({
     queryKey: ['dictionaries'],
@@ -596,6 +634,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   });
 
   const internalLookup = isManager && /^VH-\d{1,10}$/i.test(debouncedSearch.trim());
+  const filtered = !internalLookup && quick !== 'all';
   const params = new URLSearchParams();
   params.set('shiftId', internalLookup ? 'all' : shiftScope);
   if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
@@ -606,7 +645,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
     if (ownOrders && currentEmployeeId) params.set('employeeId', currentEmployeeId);
     else if (isManager && employeeId) params.set('employeeId', employeeId);
     if (teamOrders) params.set('excludeSelf', 'true');
-    if (onlyLost) params.set('onlyLost', 'true');
+    if (filtered) params.set('quick', quick);
   }
   const listParams = new URLSearchParams(params);
   listParams.set('page', String(page));
@@ -619,7 +658,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const handoversBadgeCount = handoversBadgeData?.totalCount ?? 0;
 
   const { data: sheetData, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['sheet-orders', shiftScope, shiftScope === 'current' ? shift?.id : null, debouncedSearch, sourceId, statusId, accountId, employeeId, currentEmployeeId, ownOrders, teamOrders, onlyLost, page],
+    queryKey: ['sheet-orders', shiftScope, shiftScope === 'current' ? shift?.id : null, debouncedSearch, sourceId, statusId, accountId, employeeId, currentEmployeeId, ownOrders, teamOrders, quick, page],
     queryFn: () => api.get<SheetOrdersResponse>(`/sheet-orders?${listParams.toString()}`),
     enabled: !ownOrders || Boolean(currentEmployeeId),
   });
@@ -644,12 +683,14 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
         sourceId: defaultSourceId,
         statusId: defaultStatusId,
         accountId: null,
-        bankId: dicts?.banks[0]?.id ?? null,
+        bankId: null,
         rubAmount: '0.00',
       });
     },
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
+      setPanelInitialTab('info');
+      setCreatedOrderId(res.order.id);
       setSelectedOrderId(res.order.id);
       pushToast({ title: `Создана заявка №${visibleNumber(res.order)}`, variant: 'success' });
     },
@@ -664,8 +705,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   });
 
   const patchOrderMut = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
-      api.patch<{ order: SheetOrderDto; warning?: string | null }>(`/sheet-orders/${id}`, patch),
+    mutationFn: ({ id, phoneId, patch }: { id: string; phoneId?: string; patch: Record<string, unknown> }) =>
+      api.patch<{ order: SheetOrderDto; warning?: string | null }>('/sheet-orders/' + id + (phoneId ? '/phones/' + phoneId : ''), patch),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
       void queryClient.invalidateQueries({ queryKey: ['handovers'] });
@@ -739,8 +780,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
       payload,
     }: {
       orderId: string;
-      payload: { rubAmount: string; usdtAmount?: string; merchantId: string | null; status: SheetPaymentStatus };
-    }) => api.post<{ order: SheetOrderDto }>(`/sheet-orders/${orderId}/payments`, payload),
+      payload: NewReceiptPayload;
+    }) => submitReceipt(orderId, payload),
     onSuccess: (_res, vars) => {
       setAddingPaymentOrderIds((prev) => ({ ...prev, [vars.orderId]: false }));
       setExpandedPaymentOrderIds((prev) => ({ ...prev, [vars.orderId]: true }));
@@ -759,13 +800,11 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   });
 
   const allOrders = sheetData?.items ?? [];
-  const totalLostPaymentsCount = sheetData?.summary.lostPaymentsCount ?? 0;
   const orders = allOrders;
   // Переданный остаток виден в каждой предыдущей строке одной цепочки.
   const currentParts = internalLookup ? orders.filter(o => o.handoverState !== 'TRANSFERRED') : [];
   const currentPart = currentParts.length === 1 && orders.length === sheetData?.totalItems
     ? currentParts[0] : undefined;
-  const openPhoneOrder = orders.find((item) => item.id === openPhonesOrderId);
   const summary = sheetData?.summary;
   const selectedOrder = selectedOrderDetail ?? allOrders.find((o) => o.id === selectedOrderId) ?? null;
   const totalPages = Math.max(1, Math.ceil((sheetData?.totalItems ?? 0) / 50));
@@ -778,7 +817,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
   const sources = dicts?.sources ?? [];
   const accounts = dicts?.accounts ?? [];
   const banks = dicts?.banks ?? [];
-  const merchants = dicts?.merchants ?? [];
+  const merchants = (dicts?.merchants ?? []).filter(merchant => merchant.isActive);
   const ordersWithPayments = orders.filter((o) => o.payments.length > 0);
   const allPaymentsExpanded =
     ordersWithPayments.length > 0 && ordersWithPayments.every((o) => expandedPaymentOrderIds[o.id]);
@@ -881,7 +920,9 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               variant="primary"
               disabled={isReadOnlyShift || (ownOrders && !shift) || createOrderMut.isPending}
               title={!shift ? 'Начните смену для создания заявок' : undefined}
-              onClick={() => createOrderMut.mutate()}
+              onClick={() => {
+                if (leaveGuard.current?.() !== false) createOrderMut.mutate();
+              }}
               className="workspace-press w-full h-[40px] px-5 text-[13px] font-bold"
             >
               <Plus className="w-4 h-4" />
@@ -954,23 +995,29 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               ))}
             </select>
 
-            <select
-              aria-label="Статус"
-              value={statusId}
-              onChange={(e) => setStatusId(e.target.value)}
-              className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary"
-            >
-              <option value="">Все статусы</option>
-              {statuses.map((st) => (
-                <option
-                  key={st.id}
-                  value={st.id}
-                  style={{ color: getDictOptionColor(st.color) }}
-                >
-                  ● {st.name}
-                </option>
-              ))}
-            </select>
+            {(statusId || statuses.some(s => !['релиз', 'нерелиз', 'передача заявки'].includes((s.workflowName ?? s.name).toLowerCase()))) && (
+              <select aria-label="Статус" value={statusId}
+                onChange={(e) => { setStatusId(e.target.value); setQuick('all'); }}
+                className="h-9 rounded-md border border-border bg-surface px-2.5 text-[12px] text-text-primary">
+                <option value="">Все статусы</option>
+                {statuses.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            )}
+            {!internalLookup && (
+              <div role="group" aria-label="Быстрые фильтры заявок" className="order-quick">
+                {(Object.keys(quickLabels) as QuickFilter[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    data-filter={key}
+                    aria-pressed={quick === key}
+                    onClick={() => { setQuick(key); setPage(1); }}
+                  >
+                    {quickLabels[key]} <span>{sheetData?.quickCounts?.[key] ?? '—'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {isManager && (
               <>
@@ -1003,7 +1050,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             <Button
               size="sm"
               variant="secondary"
-              disabled={!sheetData || (onlyLost ? sheetData.totalItems === 0 : summary?.ordersCount === 0)}
+              disabled={!sheetData || sheetData.totalItems === 0}
               onClick={async () => {
                 try {
                   const exportData = await api.get<SheetOrdersResponse>(
@@ -1042,14 +1089,14 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
               className="h-9"
             >
               <Copy className="w-3.5 h-3.5" />
-              Скопировать отчёт
+              {filtered ? 'Скопировать · ' + (sheetData?.totalItems ?? '…') : 'Скопировать отчёт'}
             </Button>
 
             {isManager && (
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={exportingReport || !sheetData || (onlyLost ? sheetData.totalItems === 0 : summary?.ordersCount === 0)}
+                disabled={exportingReport || !sheetData || sheetData.totalItems === 0}
                 onClick={async () => {
                   setExportingReport(true);
                   try {
@@ -1062,14 +1109,14 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       merchantGroupMap[m.id] = grp;
                       merchantGroupMap[m.name] = grp;
                     }
-                    const exportSummary = onlyLost
+                    const exportSummary = filtered
                       ? aggregateVhodAnalytics(exportOrders, merchantGroupMap)
                       : exportData.summary;
                     exportSheetReportXlsx(
                       exportOrders,
                       exportSummary,
                       employeeName,
-                      onlyLost ? 'Фильтр: Потеряшки' : undefined,
+                      filtered ? 'Фильтр · ' + quickLabels[quick] : undefined,
                     );
                   } catch (error) {
                     pushToast({ title: 'Не удалось скачать отчёт', description: error instanceof Error ? error.message : undefined, variant: 'danger' });
@@ -1111,32 +1158,6 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                 {allPaymentsExpanded ? 'Свернуть чеки' : 'Развернуть чеки'}
               </Button>
             )}
-
-            <Button
-              size="sm"
-              variant={onlyLost ? 'danger' : 'secondary'}
-              onClick={() => setOnlyLost((v) => !v)}
-              title="Показать только заявки с потеряшками"
-              className={cn(
-                'h-9',
-                onlyLost
-                  ? 'bg-critical hover:brightness-110 text-white border-danger'
-                  : totalLostPaymentsCount > 0 && 'border-danger/60 text-danger hover:bg-danger/15',
-              )}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              Потеряшки
-              {totalLostPaymentsCount > 0 && (
-                <span
-                  className={cn(
-                    'ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-semibold tabular-nums',
-                    onlyLost ? 'bg-white/20 text-white' : 'bg-danger/20 text-danger',
-                  )}
-                >
-                  {totalLostPaymentsCount}
-                </span>
-              )}
-            </Button>
 
             <Button
               size="sm"
@@ -1204,48 +1225,51 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
         {/* Основная интерактивная таблица в стиле финтех-терминала (адаптирована под ширину экрана) */}
         <div className="sheet-rows flex-1 overflow-auto bg-bg">
           <div className="space-y-2 lg:hidden">
-            {isLoading ? <p className="p-4 text-sm text-text-muted">Загрузка заявок…</p> : orders.length === 0 ? <p className="p-4 text-sm text-text-muted">Заявок по выбранным фильтрам нет.</p> : orders.map((order) => (
-              <article key={order.id} className="rounded-lg border border-border bg-surface p-3">
-                <button type="button" onClick={() => openOrder(order.id, 'info')} className="w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded">
-                  <span className="flex items-start justify-between gap-2">
-                    <span className="flex flex-wrap items-baseline gap-x-2">
+            {isLoading ? <p className="p-4 text-sm text-text-muted">Загрузка заявок…</p> : orders.length === 0 ? <p className="p-4 text-sm text-text-muted">Заявок по выбранным фильтрам нет.</p> : orders.map((order) => {
+              const recipient = rowRecipient(order, shownPhones[order.id]);
+              return (
+                <article key={order.id} className="rounded-lg border border-border bg-surface p-3">
+                  <button type="button" onClick={() => openOrder(order.id, 'info')} className="w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded">
+                    <span className="flex items-start justify-between gap-2">
                       <strong>Заявка №{visibleNumber(order)}</strong>
-                      {order.internalId && <span className="text-[12px] font-semibold tabular-nums text-accent">{order.internalId}</span>}
+                      <span className={cn('rounded-full border px-2 py-0.5 text-xs', getDictBadgeClass(order.statusColor))}>
+                        {order.handoverState === 'TRANSFERRED' ? 'Передана' : order.statusName ?? 'Без статуса'}
+                      </span>
                     </span>
-                    <span className={cn('rounded-full border px-2 py-0.5 text-xs', getDictBadgeClass(order.statusColor))}>
-                      {order.handoverState === 'TRANSFERRED' ? 'Передана' : order.statusName ?? 'Без статуса'}
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <OrderElapsed order={order} />
+                      {order.externalId && <span className="break-all text-xs text-accent">ID биржи {order.externalId}</span>}
                     </span>
-                  </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-2">
-                    <OrderElapsed order={order} />
-                    {order.externalId && <span className="break-all text-xs text-accent">{order.externalId}</span>}
-                  </span>
-                  {isManager && <span className="mt-1 block text-xs text-text-secondary">{order.employeeName}</span>}
-                  <span className="mt-2 block break-words text-sm">{order.fullName || 'ФИО не указано'}</span>
-                  <span className="mobile-totals">
-                    <span>Сумма<strong>{formatRub(order.rubAmount)}</strong></span>
-                    <span>{Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'}<strong className={Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-success'}>{formatRub(Math.abs(Number(order.remainingRub)))}</strong></span>
-                    <span>Прибыль<strong>{formatUsdt(order.profitUsdt)}</strong></span>
-                  </span>
-                </button>
-                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <button type="button" onClick={() => openOrder(order.id, 'payments')}
-                    className="ml-auto order-last flex items-center gap-1.5 rounded-sm border border-border bg-elevated px-2 py-1 text-xs font-bold text-accent">
-                    <Receipt className="h-3 w-3" /> Чеки · {order.payments.length}
+                    {isManager && <span className="mt-1 block text-xs text-text-secondary">{order.employeeName}</span>}
+                    <span className="mt-2 block break-words text-sm" data-chosen={order.phones.length > 1}>{recipient.fullName || 'ФИО не указано'}</span>
+                    <span className="mobile-totals">
+                      <span>Сумма<strong>{formatRub(order.rubAmount)}</strong></span>
+                      <span>{Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'}<strong className={Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-success'}>{formatRub(Math.abs(Number(order.remainingRub)))}</strong></span>
+                      <span>Прибыль<strong>{formatUsdt(order.profitUsdt)}</strong></span>
+                    </span>
+                    <OrderProgress order={order} />
                   </button>
-                  {order.phone && (
-                    <button type="button" onClick={() => copyField(order.phone!, 'Телефон')} className="inline-flex items-center gap-1 rounded py-1 text-xs text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${order.phone}`}>
-                      <Copy className="h-3 w-3" />{order.phone}
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <button type="button" onClick={() => openOrder(order.id, 'payments')}
+                      className="ml-auto order-last flex items-center gap-1.5 rounded-sm border border-border bg-elevated px-2 py-1 text-xs font-bold text-accent">
+                      <Receipt className="h-3 w-3" /> Чеки · {order.payments.length}
                     </button>
-                  )}
-                  {order.fullName && (
-                    <button type="button" onClick={() => copyField(order.fullName!, 'ФИО')} className="inline-flex items-center gap-1 rounded py-1 text-xs text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать ФИО ${order.fullName}`}>
-                      <Copy className="h-3 w-3" />ФИО
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
+                    {recipientSwitch(order, recipient.phoneId)}
+                    {recipient.bankName && <button type="button" className="text-xs text-text-secondary" onClick={() => copyField(recipient.bankName!, 'Банк')}>{recipient.bankName}</button>}
+                    {recipient.phone && (
+                      <button type="button" onClick={() => copyField(recipient.phone!, 'Телефон')} className="inline-flex items-center gap-1 rounded py-1 text-xs text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${recipient.phone}`}>
+                        <Copy className="h-3 w-3" />{recipient.phone}
+                      </button>
+                    )}
+                    {recipient.fullName && (
+                      <button type="button" onClick={() => copyField(recipient.fullName!, 'ФИО')} className="inline-flex items-center gap-1 rounded py-1 text-xs text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать ФИО ${recipient.fullName}`}>
+                        <Copy className="h-3 w-3" />ФИО
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
           {isManager && compactView && (
             <div className="compact-orders hidden lg:block rounded-lg border border-border bg-surface overflow-x-auto">
@@ -1274,6 +1298,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                   ) : orders.length === 0 ? (
                     <tr><td colSpan={9} className="px-4 py-10 text-center text-text-muted">Заявок по выбранным фильтрам нет.</td></tr>
                   ) : orders.map((order) => {
+                    const recipient = rowRecipient(order, shownPhones[order.id]);
                     const lostCount = order.payments.filter((payment) => payment.status === SheetPaymentStatus.LOST).length;
                     return (
                       <tr key={order.id} onClick={(event) => {
@@ -1288,10 +1313,11 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                           {order.externalId && <div className="mt-1 break-all font-mono text-[11px] text-text-secondary" title={order.externalId}>{order.externalId}</div>}
                           <div className="mt-1 break-words text-[11px] text-text-secondary">{order.employeeName}</div>
                         </td>
-                        <td className="px-2 py-3">
-                          <div className="break-words font-bold text-text-primary">{order.fullName || '—'}</div>
-                          {order.phone && <button type="button" onClick={() => copyField(order.phone!, 'Телефон')} className="mt-1 block break-all text-left text-[11px] text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${order.phone}`}>{order.phone}</button>}
-                          {order.bankName && <div className="mt-1 break-words text-[11px] text-text-muted">{order.bankName}</div>}
+                        <td className="px-2 py-3" data-chosen={order.phones.length > 1}>
+                          <button type="button" className="break-words text-left font-bold text-text-primary" disabled={!recipient.fullName} onClick={() => copyField(recipient.fullName!, 'ФИО')}>{recipient.fullName || '—'}</button>
+                          {recipient.phone && <button type="button" onClick={() => copyField(recipient.phone!, 'Телефон')} className="mt-1 block break-all text-left text-[11px] text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" aria-label={`Скопировать телефон ${recipient.phone}`}>{recipient.phone}</button>}
+                          {recipient.bankName && <button type="button" className="mt-1 block break-words text-left text-[11px] text-text-muted" onClick={() => copyField(recipient.bankName!, 'Банк')}>{recipient.bankName}</button>}
+                          {recipientSwitch(order, recipient.phoneId)}
                         </td>
                         <td className="px-2 py-3">
                           <div className="break-words text-text-primary">{order.sourceName || '—'}</div>
@@ -1305,6 +1331,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         <td className="break-words px-2 py-3 text-right tabular-nums">
                           <div className="text-text-secondary">{formatRub(order.paidRub)}</div>
                           <div className={cn('mt-1 font-medium', Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-success')}>{Number(order.remainingRub) < 0 ? 'Перелив ' : ''}{formatRub(Math.abs(Number(order.remainingRub)))}</div>
+                          <OrderProgress order={order} />
                         </td>
                         <td className="break-words px-2 py-3 text-right tabular-nums">
                           <span className={cn('font-medium', order.hasIncompleteCalculation ? 'text-warning' : Number(order.profitUsdt) < 0 ? 'text-danger' : 'text-success')} title={order.hasIncompleteCalculation ? 'Расчёт неполон: проверьте площадку и коэффициент' : undefined}>
@@ -1332,7 +1359,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
             <thead className="sticky top-0 z-10 bg-elevated/95 border-b border-border text-[11px] font-medium text-text-secondary">
               <tr>
                 <th data-field="number" className="px-1 py-2 text-center w-[32px]" title={useGlobalNumber ? "Сквозной номер заявки" : "Номер заявки в смене"}>№</th>
-                <th data-field="external" className="px-1 py-2 text-left w-[120px]">ID</th>
+                <th data-field="external" className="px-1 py-2 text-left w-[120px]">ID биржи</th>
                 {isManager && <th data-field="employee" className="px-1 py-2 text-left">Сотрудник</th>}
                 <th data-field="elapsed" title="Время с момента создания заявки">В работе</th>
                 <th data-field="account" className="px-1 py-2 text-left w-[116px]">Аккаунт</th>
@@ -1378,7 +1405,11 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                     hour: '2-digit',
                     minute: '2-digit',
                   });
-                  const selectedBankObj = banks.find((b) => b.id === order.bankId);
+                  const recipient = rowRecipient(order, shownPhones[order.id]);
+                  const saveRecipient = (patch: Record<string, unknown>) => {
+                    patchOrderMut.mutate({ id: order.id, phoneId: recipient.phoneId, patch });
+                  };
+                  const selectedBankObj = banks.find((b) => b.id === recipient.bankId);
                   const isOtherBank = selectedBankObj?.name === 'Другое' || selectedBankObj?.name === 'Другой';
 
                   return (
@@ -1389,6 +1420,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         openOrder(order.id, 'info');
                       }}
                       className={cn(
+                        order.phones.length > 1 && 'has-recipients',
                         'order-line cursor-pointer border-b border-border hover:bg-elevated/60 transition-colors',
                         isSelected && 'ring-1 ring-inset ring-accent/70 bg-accent/10',
                       )}
@@ -1407,7 +1439,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                       <td data-field="external" className="px-0.5 py-2">
                         <EditableCell
                           readOnly={readOnlyOrder}
-                          label="ID заявки"
+                          label="ID биржи"
                           value={order.externalId}
                           placeholder="ID"
                           className="font-mono text-[11px] text-accent/90 px-1"
@@ -1499,61 +1531,36 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         </div>
                       </td>
                       <td data-field="phone" className="px-0.5 py-2">
-                        <div className="flex items-center gap-0.5 min-w-0">
-                          <div className="flex-1 min-w-0">
-                            <EditableCell
-                              readOnly={readOnlyOrder}
-                              label="Телефон"
-                          value={order.phone}
-                              placeholder="+7..."
-                              className="text-[11px] px-1"
-                              onCopy={(value) => copyField(value, 'Телефон')}
-                              onCommit={(val) =>
-                                patchOrderMut.mutate({ id: order.id, patch: { phone: val } })
+                        <div className="recipient-phone">
+                          <EditableCell
+                            key={recipient.phoneId ?? order.id}
+                            readOnly={readOnlyOrder}
+                            label="Телефон"
+                            value={recipient.phone}
+                            placeholder="+7..."
+                            className="text-[11px] px-1"
+                            onCopy={(value) => copyField(value, 'Телефон')}
+                            onCommit={(phone) => {
+                              if (!phone && recipient.phoneId) {
+                                pushToast({ title: 'Для удаления реквизита откройте карточку заявки', variant: 'warning' });
+                                return;
                               }
-                            />
-                          </div>
-                          {order.phones.length > 1 && (
-                            <button
-                              type="button"
-                              data-phone-menu="trigger"
-                              aria-expanded={openPhonesOrderId === order.id}
-                              aria-label={`Показать все номера и ФИО заявки ${visibleNumber(order)}: ${order.phones.length}`}
-                              onClick={(event) => {
-                                if (openPhonesOrderId === order.id) {
-                                  setOpenPhonesOrderId(null);
-                                  return;
-                                }
-                                const rect = event.currentTarget.getBoundingClientRect();
-                                const menuHeight = Math.min(340, window.innerHeight - 24);
-                                setPhoneMenuPosition({
-                                  top: rect.bottom + 8 + menuHeight <= window.innerHeight
-                                    ? rect.bottom + 6
-                                    : Math.max(12, rect.top - menuHeight - 6),
-                                  left: Math.max(12, Math.min(rect.left - 260, window.innerWidth - 332)),
-                                });
-                                setOpenPhonesOrderId(order.id);
-                              }}
-                              className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm border border-accent/30 bg-accent/10 text-accent text-[10px] font-semibold hover:bg-accent/20 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
-                              title="Показать все номера и ФИО"
-                            >
-                              +{order.phones.length - 1}
-                              <ChevronDown className="h-2.5 w-2.5" />
-                            </button>
-                          )}
+                              saveRecipient({ phone });
+                            }}
+                          />
+                          {recipientSwitch(order, recipient.phoneId)}
                         </div>
                       </td>
                       <td data-field="name" className="px-0.5 py-2">
                         <EditableCell
+                          key={recipient.phoneId ?? order.id}
                           readOnly={readOnlyOrder}
                           label="ФИО"
-                          value={order.fullName}
-                          placeholder="ФИО"
+                          value={recipient.fullName}
+                          placeholder="—"
                           className="text-[11px] px-1"
                           onCopy={(value) => copyField(value, 'ФИО')}
-                          onCommit={(val) =>
-                            patchOrderMut.mutate({ id: order.id, patch: { fullName: val } })
-                          }
+                          onCommit={(fullName) => saveRecipient({ fullName })}
                         />
                       </td>
                       <td data-field="comment" className={cn("px-1 py-2", !order.comment && !order.handoverComment && "hidden")}>
@@ -1576,43 +1583,42 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         )}
                       </td>
                       <td data-field="bank" className="px-0.5 py-2">
-                        <div className="flex flex-col gap-0.5 min-w-0">
-                          <select
-                            disabled={readOnlyOrder}
-                            aria-label="Банк заявки"
-                            title={order.bankName ?? undefined}
-                            value={order.bankId ?? ''}
-                            onChange={(e) => {
-                              const nextId = e.target.value || null;
-                              const b = banks.find((x) => x.id === nextId);
-                              patchOrderMut.mutate({
-                                id: order.id,
-                                patch: {
-                                  bankId: nextId,
-                                  bankName: b?.name === 'Другое' || b?.name === 'Другой' ? b.name : b?.name ?? null,
-                                },
-                              });
-                            }}
-                            className="w-full min-w-0 truncate h-[26px] rounded-md bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
-                          >
-                            <option value="">—</option>
-                            {banks.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name}
-                              </option>
-                            ))}
-                          </select>
+                        <div key={recipient.phoneId ?? order.id} className="flex flex-col gap-0.5 min-w-0">
+                          <div className="flex items-center min-w-0">
+                            <select
+                              disabled={readOnlyOrder}
+                              aria-label="Банк заявки"
+                              title={recipient.bankName ?? undefined}
+                              value={recipient.bankId ?? (recipient.bankName ? 'legacy' : '')}
+                              onChange={(e) => {
+                                const nextId = e.target.value || null;
+                                const b = banks.find((x) => x.id === nextId);
+                                saveRecipient({ bankId: nextId, bankName: b?.name ?? null });
+                              }}
+                              className="w-full min-w-0 truncate h-[26px] rounded-md bg-transparent px-0.5 text-[11px] text-text-primary focus:bg-surface focus:outline-none"
+                            >
+                              <option value="">—</option>
+                              {!recipient.bankId && recipient.bankName && <option value="legacy" disabled>{recipient.bankName}</option>}
+                              {recipient.bankId && !selectedBankObj && <option value={recipient.bankId} disabled>{recipient.bankName || 'Архивный банк'}</option>}
+                              {banks.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}
+                                </option>
+                              ))}
+                            </select>
+                            {order.phones.length > 1 && recipient.bankName && (
+                              <button type="button" className="recipient-bank-copy" title="Скопировать банк" aria-label="Скопировать банк"
+                                onClick={() => copyField(recipient.bankName!, 'Банк')}><Copy className="h-3 w-3" /></button>
+                            )}
+                          </div>
                           {isOtherBank && (
                             <EditableCell
                               readOnly={readOnlyOrder}
-                              value={order.bankName === 'Другое' || order.bankName === 'Другой' ? '' : order.bankName}
+                              value={recipient.bankName === 'Другое' || recipient.bankName === 'Другой' ? '' : recipient.bankName}
                               placeholder="Банк"
                               className="h-[20px] text-[10px] bg-surface/60 px-1"
                               onCommit={(val) =>
-                                patchOrderMut.mutate({
-                                  id: order.id,
-                                  patch: { bankId: order.bankId, bankName: val || selectedBankObj?.name || 'Другой' },
-                                })
+                                saveRecipient({ bankId: recipient.bankId, bankName: val || selectedBankObj?.name || 'Другой' })
                               }
                             />
                           )}
@@ -1655,6 +1661,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         title={`${remaining < 0 ? 'Перелив' : 'Остаток'} ${formatRub(Math.abs(remaining))}`}
                       >
                         {remaining.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽
+                        <OrderProgress order={order} />
                       </td>
                       <td data-field="profit"
                         className={cn(
@@ -1760,8 +1767,9 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                         )}
                       </td>
                     </tr>
-                    {(isPaymentsExpanded && (order.payments.length > 0 || addingPaymentOrderIds[order.id])) && (
-                      <tr className="bg-elevated border-b border-border">
+                    {/* Collapsing the row must not discard an unsaved receipt or its retry key. */}
+                    {((isPaymentsExpanded && order.payments.length > 0) || addingPaymentOrderIds[order.id]) && (
+                      <tr className="bg-elevated border-b border-border" style={isPaymentsExpanded ? undefined : { display: 'none' }}>
                         <td colSpan={tableColCount} className="px-3 sm:px-5 py-3">
                           <div className="workspace-payment-enter inline-receipts sticky left-0 max-w-full space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1789,10 +1797,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setAddingPaymentOrderIds((prev) => ({ ...prev, [order.id]: false }));
-                                    toggleOrderPayments(order.id);
-                                  }}
+                                  onClick={() => toggleOrderPayments(order.id)}
                                   className="h-[24px] px-2 rounded-md border border-border text-text-muted hover:text-text-primary text-[11px]"
                                 >
                                   Свернуть
@@ -1813,8 +1818,8 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                     patchPaymentMut.isPending ||
                                     togglePaymentStatusMut.isPending
                                   }
-                                  onSave={(patch) =>
-                                    patchPaymentMut.mutate({ orderId: order.id, paymentId: p.id, patch })
+                                  onSave={(patch, onError) =>
+                                    patchPaymentMut.mutate({ orderId: order.id, paymentId: p.id, patch }, { onError })
                                   }
                                   onRequestLost={() =>
                                     setLostDraft({
@@ -1823,12 +1828,10 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                       paymentId: p.id,
                                       preview: {
                                         orderNumber: order.orderNumber,
-                                        dailyNumber: order.dailyNumber,
+                                        dailyNumber: visibleNumber(order),
                                         telegram: order.telegram,
                                         telegramId: order.telegramId,
-                                        fullName: order.fullName,
-                                        requisite: p.requisite || order.phone,
-                                        bankName: p.bankName || order.bankName,
+                                        ...existingReceiptRecipient(order, p),
                                         merchantName: p.merchantName,
                                         rubAmount: p.rubAmount,
                                         usdtAmount: p.usdtAmount,
@@ -1843,6 +1846,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                               {!lockedAmounts && addingPaymentOrderIds[order.id] && (
                                 <InlineNewPaymentRow
                                   order={order}
+                                  viewedId={recipient.phoneId}
                                   merchants={merchants}
                                   isPending={addPaymentMut.isPending}
                                   onAdd={(payload) => {
@@ -1855,12 +1859,10 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                                         newPayload: payload,
                                         preview: {
                                           orderNumber: order.orderNumber,
-                                          dailyNumber: order.dailyNumber,
+                                          dailyNumber: visibleNumber(order),
                                           telegram: order.telegram,
                                           telegramId: order.telegramId,
-                                          fullName: order.fullName,
-                                          requisite: order.phone,
-                                          bankName: order.bankName,
+                                          ...newReceiptRecipient(order, payload.phoneId),
                                           merchantName: mName,
                                           rubAmount: payload.rubAmount,
                                           usdtAmount: payload.usdtAmount,
@@ -1906,72 +1908,14 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
         </div>
       </div>
 
-      {openPhoneOrder && openPhoneOrder.phones.length > 1 && createPortal(
-        <div
-          data-phone-menu="panel"
-          role="region"
-          aria-label={`Номера и ФИО заявки ${visibleNumber(openPhoneOrder)}`}
-          className="fixed z-[80] w-[320px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-border bg-surface shadow-[0_14px_36px_rgba(0,0,0,0.38)]"
-          style={{ top: phoneMenuPosition.top, left: phoneMenuPosition.left }}
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-border bg-elevated/70 px-3 py-2">
-            <div>
-              <div className="text-[12px] font-semibold text-text-primary">Номера и ФИО · заявка №{visibleNumber(openPhoneOrder)}</div>
-              <div className="text-[10px] text-text-muted">Нажмите на номер или ФИО, чтобы скопировать</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setOpenPhonesOrderId(null);
-                openOrder(openPhoneOrder.id, 'info');
-              }}
-              className="shrink-0 rounded-sm px-1.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
-            >
-              Изменить
-            </button>
-          </div>
-          <div className="max-h-[280px] space-y-1 overflow-y-auto p-1.5">
-            {openPhoneOrder.phones.map((phone, index) => (
-              <div key={phone.id} className="rounded-md border border-border/70 bg-bg/70 px-2 py-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-4 shrink-0 text-[10px] tabular-nums text-text-muted">{index + 1}</span>
-                  <button
-                    type="button"
-                    onClick={() => copyField(phone.phone, 'Телефон')}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-sm px-1 py-0.5 text-left text-[12px] font-semibold tabular-nums text-text-primary hover:bg-hover focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
-                    title="Скопировать телефон"
-                  >
-                    <span className="truncate">{phone.phone}</span>
-                    <Copy className="h-3 w-3 shrink-0 text-text-muted" />
-                  </button>
-                </div>
-                {(phone.bankName || phone.fullName) && (
-                  <div className="ml-6 flex min-w-0 items-center gap-1 text-[10px] text-text-muted">
-                    {phone.bankName && <span className="max-w-[110px] shrink-0 truncate" title={phone.bankName}>{phone.bankName}</span>}
-                    {phone.bankName && phone.fullName && <span>·</span>}
-                    {phone.fullName && (
-                      <button
-                        type="button"
-                        onClick={() => copyField(phone.fullName!, 'ФИО')}
-                        className="min-w-0 truncate rounded-sm px-0.5 text-left text-text-secondary hover:bg-hover hover:text-text-primary focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent"
-                        title={`${phone.fullName} · Скопировать ФИО`}
-                      >
-                        {phone.fullName}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>,
-        document.body,
-      )}
-
       {selectedOrder && (
         <Suspense fallback={<div role="status" className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/40 text-text-primary">Загрузка заявки...</div>}><SheetOrderPanel
           key={selectedOrder.id}
           order={selectedOrder}
+          viewedId={rowRecipient(selectedOrder, shownPhones[selectedOrder.id]).phoneId}
+          displayNumber={visibleNumber(selectedOrder)}
+          isNewOrder={selectedOrder.id === createdOrderId}
+          leaveGuard={leaveGuard}
           initialTab={panelInitialTab}
           readOnly={selectedOrder.handoverState === 'TRANSFERRED' || (!isManager && (isReadOnlyShift || selectedOrder.shiftStatus === ShiftStatus.FINISHED))}
           statuses={statuses}
@@ -1980,6 +1924,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
           banks={banks}
           merchants={merchants}
           onClose={() => {
+            setCreatedOrderId(null);
             setSelectedOrderId(null);
             if (searchParams.has('orderId')) {
               const next = new URLSearchParams(searchParams);
@@ -2088,9 +2033,11 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
         open={Boolean(lostDraft)}
         preview={lostDraft?.preview ?? null}
         isPending={patchPaymentMut.isPending || addPaymentMut.isPending}
-        onClose={() => setLostDraft(null)}
+        onClose={() => {
+          if (!patchPaymentMut.isPending && !addPaymentMut.isPending) setLostDraft(null);
+        }}
         onConfirm={({ platformOrderId, comment }) => {
-          if (!lostDraft) return;
+          if (!lostDraft || patchPaymentMut.isPending || addPaymentMut.isPending) return;
           if (lostDraft.mode === 'existing' && lostDraft.paymentId) {
             patchPaymentMut.mutate(
               {
@@ -2112,7 +2059,7 @@ export function SheetWorkspacePage({ shift, ownOrders = false, teamOrders = fals
                   ...lostDraft.newPayload,
                   platformOrderId,
                   comment,
-                } as any,
+                },
               },
               { onSuccess: () => setLostDraft(null) },
             );

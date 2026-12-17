@@ -16,7 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { EmployeeRole, Prisma } from '@prisma/client';
-import { getShiftPeriodFromDate, parseCalendarDateBoundary, sumScaled } from '@processing/shared';
+import { parseCalendarDateBoundary, sumScaled } from '@processing/shared';
 import { z } from 'zod';
 import {
   AuthenticatedContext,
@@ -27,6 +27,7 @@ import {
   ZodValidationPipe,
 } from '../../common/auth-and-validation';
 import { PrismaService } from '../../prisma/prisma.service';
+import { averageTime, orderTimes } from './order-timing';
 
 const movement = z.object({
   amount: z
@@ -38,6 +39,11 @@ const movement = z.object({
       'Укажите ненулевую сумму USDT с точностью до 4 знаков',
     ),
   comment: z.string().trim().max(500).default(''),
+});
+const newMovement = movement.extend({
+  day: z.string().date().optional(),
+  period: z.enum(['MORNING', 'EVENING', 'NIGHT']).optional(),
+  shiftId: z.string().uuid().optional(),
 });
 const dayMs = 86400000;
 function moscowDay(ms = Date.now()) {
@@ -58,40 +64,60 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly db: PrismaService) {}
 
   @Get('movements')
-  async movements(@Query('day') day = moscowDay()) {
+  async movements(@CurrentEmployee() auth: AuthenticatedContext, @Query('day') day = moscowDay()) {
+    const employee = auth.role === EmployeeRole.EMPLOYEE;
+    if (!employee) range(day);
     return this.db.workMovement.findMany({
-      where: { createdAt: range(day) },
+      where: employee ? this.activeMovements(auth) : { day },
       orderBy: { createdAt: 'asc' },
     });
+  }
+
+  private activeMovements(auth: AuthenticatedContext): Prisma.WorkMovementWhereInput {
+    return {
+      employeeId: auth.employeeId,
+      shift: { employeeId: auth.employeeId, status: { in: ['WORKING', 'ON_BREAK'] } },
+    };
   }
 
   @Post('movements')
   async add(
     @CurrentEmployee() auth: AuthenticatedContext,
-    @Body(new ZodValidationPipe(movement)) body: z.infer<typeof movement>,
+    @Body(new ZodValidationPipe(newMovement)) body: z.infer<typeof newMovement>,
   ) {
-    const createdAt = new Date();
-    const shift = await this.db.shift.findFirst({
-      where: { employeeId: auth.employeeId, status: { in: ['WORKING', 'ON_BREAK'] } },
-      select: { shiftPeriod: true },
-    });
-    return this.db.workMovement.create({
-      data: {
-        ...body,
-        amount: new Prisma.Decimal(body.amount),
-        employeeId: auth.employeeId,
-        employeeName: auth.employeeName,
-        period: shift?.shiftPeriod ?? getShiftPeriodFromDate(createdAt),
-        createdAt,
-      },
+    const data = {
+      amount: new Prisma.Decimal(body.amount),
+      comment: body.comment,
+      employeeId: auth.employeeId,
+      employeeName: auth.employeeName,
+    };
+    if (auth.role !== EmployeeRole.EMPLOYEE) {
+      const { day, period } = body;
+      if (!day || !period) throw new BadRequestException('Выберите дату и период движения');
+      range(day);
+      return this.db.workMovement.create({ data: { ...data, day, period } });
+    }
+    return this.db.$transaction(async (tx) => {
+      const [shift] = await tx.$queryRaw<
+        { id: string; startedAt: Date; period: Prisma.WorkMovementCreateInput['period'] | null }[]
+      >`
+        SELECT id, started_at AS "startedAt", shift_period AS period FROM shifts
+        WHERE employee_id = ${auth.employeeId}::uuid AND status IN ('WORKING', 'ON_BREAK')
+        ORDER BY started_at DESC LIMIT 1 FOR SHARE`;
+      if (!shift?.period || (body.shiftId && body.shiftId !== shift.id))
+        throw new BadRequestException('Нужна текущая открытая смена. Обновите страницу.');
+      return tx.workMovement.create({
+        data: {
+          ...data,
+          shiftId: shift.id,
+          day: moscowDay(shift.startedAt.getTime()),
+          period: shift.period,
+        },
+      });
     });
   }
   private scope(auth: AuthenticatedContext, id: string) {
-    return {
-      id,
-      createdAt: range(moscowDay()),
-      ...(auth.role === EmployeeRole.EMPLOYEE ? { employeeId: auth.employeeId } : {}),
-    };
+    return auth.role === EmployeeRole.EMPLOYEE ? { id, ...this.activeMovements(auth) } : { id };
   }
 
   @Patch('movements/:id')
@@ -152,6 +178,10 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
         this.db.sheetOrder.findMany({
           where: { createdAt: window },
           select: {
+            id: true,
+            createdAt: true,
+            statusId: true,
+            handoverState: true,
             employeeId: true,
             employee: { select: { displayName: true } },
             shiftPeriod: true,
@@ -163,12 +193,16 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
             _count: { select: { payments: true } },
           },
         }),
-        this.db.workMovement.aggregate({ where: { createdAt: window }, _sum: { amount: true } }),
+        this.db.workMovement.aggregate({
+          where: { day: { gte: moscowDay(window.gte.getTime()), lte: day } },
+          _sum: { amount: true },
+        }),
         this.db.lostPaymentClosure.count({ where: { closedAt: window } }),
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     type Row = (typeof orders)[number];
+    const times = await orderTimes(this.db, orders);
     const totals = (rows: Row[]) => {
       const paid = sumScaled(
         rows.map((x) => x.paidRub.toString()),
@@ -207,6 +241,7 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
     const employees = Array.from(people, ([id, rows]) => ({
       id,
       name: rows[0]!.employee.displayName,
+      ...averageTime(rows, times),
       ...totals(rows),
     })).sort((a, b) => Number(b.profit) - Number(a.profit));
     const periods = ['NIGHT', 'MORNING', 'EVENING'].map((period) => ({
@@ -250,7 +285,10 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
       }
       if (!this.timer) return;
       const untilMidnight = Math.max(1000, range(moscowDay()).lt.getTime() - Date.now() + 1000);
-      this.timer = setTimeout(schedule, pending.size ? Math.min(60000, untilMidnight) : untilMidnight);
+      this.timer = setTimeout(
+        schedule,
+        pending.size ? Math.min(60000, untilMidnight) : untilMidnight,
+      );
       this.timer.unref();
     };
     this.timer = setTimeout(schedule, 0);
@@ -270,8 +308,17 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
     const data = (saved?.totals ?? (await this.compute(day))) as Awaited<
       ReturnType<WorkToolsController['compute']>
     >;
+    // Поздние движения меняют только итог движений, а не сохранённые расчёты заявок.
+    const movements = saved
+      ? ((
+          await this.db.workMovement.aggregate({ where: { day }, _sum: { amount: true } })
+        )._sum.amount?.toString() ?? '0')
+      : data.movements;
     return {
       ...data,
+      movements,
+      employeeTimes: data.employees.map(({ id, name, timedOrders, averageSeconds }) =>
+        ({ id, name, timedOrders, averageSeconds })),
       employees: auth.role === EmployeeRole.TEAM_LEAD ? [] : data.employees,
       savedAt: saved?.generatedAt ?? null,
     };

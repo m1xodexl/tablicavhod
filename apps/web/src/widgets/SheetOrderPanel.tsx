@@ -1,29 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Phone, Plus, Trash2, X } from '../shared/ui/icons';
 import {
-  OrderAccountConfigDto,
-  OrderBankConfigDto,
-  OrderMerchantConfigDto,
-  OrderSourceConfigDto,
-  OrderStatusConfigDto,
-  SHEET_SHIFT_PERIOD_LABELS,
-  SheetOrderDto,
-  SheetOrderPhoneDto,
-  SheetPaymentStatus,
+  type OrderAccountConfigDto,
+  type OrderBankConfigDto,
+  type OrderMerchantConfigDto,
+  type OrderSourceConfigDto,
+  type OrderStatusConfigDto,
+  type SheetOrderDto,
   formatDateTime,
   formatRub,
   formatUsdt,
-  resolveMerchantCoefficientForShift,
 } from '@processing/shared';
 import { api, ApiError } from '../shared/api/client';
 import { getDictBadgeClass, getDictOptionColor } from '../shared/lib/colors';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
-import { Button, CopyButton, Input, cn } from '../shared/ui/primitives';
-import { LostCaseModal, LostCasePreviewInfo } from './LostCaseModal';
+import { ArrowRightLeft, Trash2, X } from '../shared/ui/icons';
+import { Button, CopyButton, cn } from '../shared/ui/primitives';
+import { OrderElapsed } from './Elapsed';
+import { OrderProgress } from './OrderProgress';
+import { OrderAccountPicker } from './OrderAccountPicker';
+import { OrderPayments } from './OrderPayments';
+import { OrderRecipients } from './OrderRecipients';
+import { useOrderEdits } from './useOrderEdits';
+import '../styles/orderCard.css';
 
 interface SheetOrderPanelProps {
   order: SheetOrderDto;
+  viewedId?: string;
+  displayNumber: number;
+  isNewOrder: boolean;
+  leaveGuard: MutableRefObject<(() => boolean) | null>;
   initialTab?: 'info' | 'payments';
   readOnly?: boolean;
   statuses: OrderStatusConfigDto[];
@@ -36,143 +43,12 @@ interface SheetOrderPanelProps {
   onOrderDeleted: (id: string) => void;
 }
 
-function PhoneBlock({
-  item,
-  index,
-  orderId,
-  banks,
-  onChanged,
-}: {
-  item: SheetOrderPhoneDto;
-  index: number;
-  orderId: string;
-  banks: OrderBankConfigDto[];
-  onChanged: (order: SheetOrderDto) => void;
-}) {
-  const pushToast = useWorkspaceStore((s) => s.pushToast);
-  const [phone, setPhone] = useState(item.phone);
-  const [phoneFullName, setPhoneFullName] = useState(item.fullName ?? '');
-  const [bankId, setBankId] = useState(item.bankId ?? '');
-  const [customBank, setCustomBank] = useState(item.bankName ?? '');
-
-  useEffect(() => {
-    setPhone(item.phone);
-    setPhoneFullName(item.fullName ?? '');
-    setBankId(item.bankId ?? '');
-    setCustomBank(item.bankName ?? '');
-  }, [item]);
-
-  const selectedBank = banks.find((b) => b.id === bankId);
-  const isOtherBank = selectedBank?.name === 'Другое' || selectedBank?.name === 'Другой';
-
-  const savePhoneMut = useMutation({
-    mutationFn: (payload: Record<string, unknown>) =>
-      api.patch<{ order: SheetOrderDto }>(`/sheet-orders/${orderId}/phones/${item.id}`, payload),
-    onSuccess: (res) => {
-      onChanged(res.order);
-    },
-    onError: (err) => {
-      pushToast({
-        title: 'Ошибка сохранения номера',
-        description: err instanceof ApiError ? err.message : undefined,
-        variant: 'danger',
-      });
-    },
-  });
-
-  const deletePhoneMut = useMutation({
-    mutationFn: () =>
-      api.delete<{ order: SheetOrderDto }>(`/sheet-orders/${orderId}/phones/${item.id}`),
-    onSuccess: (res) => {
-      onChanged(res.order);
-      pushToast({ title: 'Номер удалён', variant: 'default' });
-    },
-  });
-
-  return (
-    <div className="rounded-lg border border-border bg-bg p-2.5 space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-text-secondary flex items-center gap-1">
-          <Phone className="w-3 h-3 text-accent" />
-          Реквизит {index + 1}
-        </span>
-        <button
-          type="button"
-          onClick={() => deletePhoneMut.mutate()}
-          className="p-1 text-text-muted hover:text-danger"
-          title="Удалить реквизит"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Input
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          onBlur={() => {
-            const val = phone.trim();
-            if (val && val !== item.phone) savePhoneMut.mutate({ phone: val });
-          }}
-          placeholder="+7 ..."
-          className="h-[30px] text-[12px]"
-        />
-        <select
-          value={bankId}
-          onChange={(e) => {
-            const nextId = e.target.value || null;
-            setBankId(nextId ?? '');
-            const b = banks.find((x) => x.id === nextId);
-            savePhoneMut.mutate({
-              bankId: nextId,
-              bankName: b?.name === 'Другое' || b?.name === 'Другой' ? (customBank || b.name) : b?.name ?? null,
-            });
-          }}
-          className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
-        >
-          <option value="">Банк...</option>
-          {banks.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {isOtherBank && (
-        <Input
-          value={customBank}
-          onChange={(e) => setCustomBank(e.target.value)}
-          onBlur={() => {
-            const val = customBank.trim();
-            if (val !== (item.bankName ?? '')) {
-              savePhoneMut.mutate({ bankId: bankId || null, bankName: val || 'Другое' });
-            }
-          }}
-          placeholder="Введите название банка..."
-          className="h-[30px] text-[12px]"
-        />
-      )}
-
-      <div>
-        <label className="mb-1 block text-[11px] text-text-muted">ФИО</label>
-        <Input aria-label="ФИО"
-          value={phoneFullName}
-          onChange={(e) => setPhoneFullName(e.target.value)}
-          onBlur={() => {
-            const val = phoneFullName.trim() || null;
-            if (val !== (item.fullName ?? null)) savePhoneMut.mutate({ fullName: val });
-          }}
-          placeholder="Введите ФИО получателя"
-          className="h-[30px] text-[12px]"
-        />
-      </div>
-    </div>
-  );
-}
-
 export function SheetOrderPanel({
   order,
+  viewedId,
+  displayNumber,
+  isNewOrder,
+  leaveGuard,
   initialTab = 'info',
   readOnly = false,
   statuses,
@@ -184,268 +60,206 @@ export function SheetOrderPanel({
   onOrderUpdated,
   onOrderDeleted,
 }: SheetOrderPanelProps) {
-  const queryClient = useQueryClient();
-  const pushToast = useWorkspaceStore((s) => s.pushToast);
-
+  const client = useQueryClient();
+  const notify = useWorkspaceStore((s) => s.pushToast);
+  const panel = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState(initialTab);
+  const [adding, setAdding] = useState(false);
+  const [transfer, setTransfer] = useState(false);
+  const [message, setMessage] = useState('');
+  const [paymentDraft, setPaymentDraft] = useState(false);
+  const [receiptRecipient, setReceiptRecipient] = useState<string | null>(null);
+  const edits = useOrderEdits(order, onOrderUpdated);
+  const busy = edits.count > 0;
+  const error = Object.values(edits.errors)[0];
+  const draft = Boolean(Object.keys(edits.values).length || message.trim() || paymentDraft);
   const released = (order.statusWorkflowName ?? order.statusName)?.trim().toLowerCase() === 'релиз';
-  const isLead = useWorkspaceStore((s) => s.employeeRole === 'TEAM_LEAD');
-  const [panelTab, setPanelTab] = useState<'info' | 'payments'>(initialTab);
-  useEffect(() => {
-    setPanelTab(initialTab);
-  }, [initialTab]);
-  const [externalId, setExternalId] = useState(order.externalId ?? '');
-  const [fullName, setFullName] = useState(order.fullName ?? '');
-  const [defaultPhone, setDefaultPhone] = useState(order.phone ?? '');
-  const [defaultBankId, setDefaultBankId] = useState(order.bankId ?? banks[0]?.id ?? '');
-  const [telegram, setTelegram] = useState(order.telegram ?? '');
-  const [telegramId, setTelegramId] = useState(order.telegramId ?? '');
-  const [rate, setRate] = useState(Number(order.rate) > 0 ? order.rate : '');
-  const [rubAmount, setRubAmount] = useState(order.rubAmount);
-  const [comment, setComment] = useState(order.comment ?? '');
-
-  // Добавление нового номера
-  const [addingPhone, setAddingPhone] = useState(false);
-  const [newPhone, setNewPhone] = useState('');
-  const [newPhoneFullName, setNewPhoneFullName] = useState('');
-  const [newPhoneBankId, setNewPhoneBankId] = useState(banks[0]?.id ?? '');
-  const [newPhoneCustomBank, setNewPhoneCustomBank] = useState('');
-  const [handoverOpen, setHandoverOpen] = useState(false);
-  const [handoverComment, setHandoverComment] = useState('');
-
-  const handoverMut = useMutation({
-    mutationFn: () =>
-      api.post<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/handover`, {
-        comment: handoverComment.trim() || null,
-      }),
-    onSuccess: (res) => {
-      setHandoverOpen(false);
-      setHandoverComment('');
-      void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
-      void queryClient.invalidateQueries({ queryKey: ['handovers'] });
-      void queryClient.invalidateQueries({ queryKey: ['shifts'] });
-      onOrderUpdated(res.order);
-      pushToast({ title: 'Заявка отправлена в «Передачки»', variant: 'success' });
-    },
-    onError: (err: unknown) => {
-      pushToast({
-        title: 'Не удалось оформить передачу',
-        description: err instanceof ApiError ? err.message : undefined,
-        variant: 'danger',
-      });
-    },
-  });
-
-  // Добавление платежа (по логике 2 Отдел Вход: Рубли + Доллары + Площадка с коэффициентом)
-  const [payRub, setPayRub] = useState('');
-  const [payUsdt, setPayUsdt] = useState('');
-  const [payStatus, setPayStatus] = useState<SheetPaymentStatus>(SheetPaymentStatus.PAID);
-  const [payMerchantId, setPayMerchantId] = useState('');
-  const [payPhoneId, setPayPhoneId] = useState(order.phones[0]?.id ?? '');
-  const [payComment, setPayComment] = useState('');
-  const [lostDraft, setLostDraft] = useState<{
-    mode: 'existing' | 'new';
-    paymentId?: string;
-    preview: LostCasePreviewInfo;
-  } | null>(null);
-
-  // Синхронизация при редактировании строки в основной таблице
-  useEffect(() => {
-    setExternalId(order.externalId ?? '');
-    setFullName(order.fullName ?? '');
-    setDefaultPhone(order.phone ?? '');
-    setDefaultBankId(order.bankId ?? banks[0]?.id ?? '');
-    setTelegram(order.telegram ?? '');
-    setTelegramId(order.telegramId ?? '');
-    setRate(Number(order.rate) > 0 ? order.rate : '');
-    setRubAmount(order.rubAmount);
-    setComment(order.comment ?? '');
-    if (order.phones.length > 0 && !order.phones.some((p) => p.id === payPhoneId)) {
-      setPayPhoneId(order.phones[0]!.id);
-    }
-  }, [order, payPhoneId]);
-
-  const syncAfterChange = (updated: SheetOrderDto) => {
-    onOrderUpdated(updated);
-    void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
-  };
-
-  const updateOrderMut = useMutation({
-    mutationFn: (patch: Record<string, unknown>) =>
-      api.patch<{ order: SheetOrderDto; warning?: string | null }>(`/sheet-orders/${order.id}`, patch),
-    onSuccess: (res) => {
-      syncAfterChange(res.order);
-      if (res.warning) {
-        pushToast({ title: 'Внимание', description: res.warning, variant: 'default' });
-      }
-    },
-    onError: (err) => {
-      if (err instanceof ApiError && err.code === 'CANCELLED') return;
-      pushToast({
-        title: 'Ошибка обновления',
-        description: err instanceof ApiError ? err.message : 'Не удалось обновить заявку',
-        variant: 'danger',
-      });
-    },
-  });
-
-  const addPhoneMut = useMutation({
-    mutationFn: () => {
-      const b = banks.find((x) => x.id === newPhoneBankId);
-      return api.post<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/phones`, {
-        phone: newPhone.trim(),
-        fullName: newPhoneFullName.trim() || null,
-        bankId: newPhoneBankId || null,
-        bankName: b?.name === 'Другое' ? (newPhoneCustomBank.trim() || 'Другое') : b?.name ?? null,
-      });
-    },
-    onSuccess: (res) => {
-      syncAfterChange(res.order);
-      setNewPhone('');
-      setNewPhoneFullName('');
-      setNewPhoneCustomBank('');
-      setAddingPhone(false);
-      pushToast({ title: 'Номер добавлен', variant: 'success' });
-    },
-    onError: (err) => {
-      pushToast({
-        title: 'Ошибка добавления номера',
-        description: err instanceof ApiError ? err.message : undefined,
-        variant: 'danger',
-      });
-    },
-  });
-
-  const addPaymentMut = useMutation({
-    mutationFn: () => {
-      const selectedPhone = order.phones.find((p) => p.id === payPhoneId);
-      const cleanUsdt = payUsdt.replace(',', '.').trim();
-      return api.post<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/payments`, {
-        rubAmount: payRub.replace(',', '.').trim(),
-        usdtAmount: cleanUsdt,
-        status: payStatus,
-        merchantId: payMerchantId,
-        bankId: selectedPhone?.bankId ?? order.bankId ?? null,
-        bankName: selectedPhone?.bankName ?? order.bankName ?? null,
-        requisite: selectedPhone ? (selectedPhone.requisite || selectedPhone.phone) : null,
-        comment: payComment.trim() || null,
-      });
-    },
-    onSuccess: (res) => {
-      syncAfterChange(res.order);
-      setPayMerchantId('');
-      setPayRub('');
-      setPayUsdt('');
-      setPayStatus(SheetPaymentStatus.PAID);
-      setPayComment('');
-      pushToast({ title: 'Платёж добавлен', variant: 'success' });
-    },
-    onError: (err) => {
-      if (err instanceof ApiError && err.code === 'CANCELLED') return;
-      pushToast({
-        title: 'Ошибка платежа',
-        description: err instanceof ApiError ? err.message : 'Проверьте сумму и курс',
-        variant: 'danger',
-      });
-    },
-  });
-
-  const updatePaymentMut = useMutation({
-    mutationFn: ({ paymentId, patch }: { paymentId: string; patch: Record<string, unknown> }) =>
-      api.patch<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/payments/${paymentId}`, patch),
-    onSuccess: (res) => {
-      syncAfterChange(res.order);
-    },
-    onError: (err) => {
-      if (err instanceof ApiError && err.code === 'CANCELLED') return;
-      pushToast({
-        title: 'Ошибка изменения платежа',
-        description: err instanceof ApiError ? err.message : undefined,
-        variant: 'danger',
-      });
-    },
-  });
-
-  const deletePaymentMut = useMutation({
-    mutationFn: (paymentId: string) =>
-      api.delete<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/payments/${paymentId}`),
-    onSuccess: (res) => {
-      syncAfterChange(res.order);
-      pushToast({ title: 'Платёж удалён', variant: 'default' });
-    },
-  });
-
-  const deleteOrderMut = useMutation({
-    mutationFn: () => api.delete(`/sheet-orders/${order.id}`),
-    onSuccess: () => {
-      onOrderDeleted(order.id);
-      void queryClient.invalidateQueries({ queryKey: ['sheet-orders'] });
-      pushToast({ title: `Заявка №${order.dailyNumber} удалена`, variant: 'default' });
-    },
-  });
-
-  const handoverLabels: Record<string, string> = {
-    CLAIMED: order.handoverFromEmployeeName ? `Принята от ${order.handoverFromEmployeeName}` : 'Принята',
-    TRANSFERRED: order.handoverTargetEmployeeName ? `Передана сотруднику · ${order.handoverTargetEmployeeName}` : 'Передана',
-    ASSIGNED: `Назначена · ${order.handoverTargetEmployeeName ?? 'сотруднику'}`,
+  const remaining = Number(order.remainingRub);
+  const transferAllowed =
+    !readOnly &&
+    !released &&
+    remaining > 0 &&
+    !['TRANSFERRED', 'ASSIGNED', 'OPEN'].includes(order.handoverState ?? '');
+  const labels: Record<string, string> = {
+    CLAIMED: order.handoverFromEmployeeName
+      ? 'Принята от ' + order.handoverFromEmployeeName
+      : 'Принята',
+    TRANSFERRED: 'Передана сотруднику · ' + (order.handoverTargetEmployeeName ?? '—'),
+    ASSIGNED: 'Назначена · ' + (order.handoverTargetEmployeeName ?? '—'),
     OPEN: 'Ожидает получения',
   };
-  const handoverLabel = handoverLabels[order.handoverState ?? ''];
+  const handoverLabel = labels[order.handoverState ?? ''];
+  const external = edits.bind('externalId', order.externalId, 'externalId');
+  const availableAccounts =
+    order.accountId && order.accountName && !accounts.some((a) => a.id === order.accountId)
+      ? [
+          {
+            id: order.accountId,
+            name: order.accountName,
+            isActive: false,
+            color: '',
+            sortOrder: -1,
+          },
+          ...accounts,
+        ]
+      : accounts;
 
-  const newPhoneBankObj = banks.find((b) => b.id === newPhoneBankId);
-  const selectedMerchant = merchants.find((m) => m.id === payMerchantId);
-  const previewCoef = selectedMerchant
-    ? Number(resolveMerchantCoefficientForShift(selectedMerchant, order.shiftPeriod))
-    : null;
-  const previewUsdtInput = Number(payUsdt.replace(',', '.').trim()) || 0;
-  const previewEffectiveUsdt = previewCoef !== null ? previewUsdtInput * previewCoef : null;
+  const remove = useMutation({
+    mutationFn: () => api.delete('/sheet-orders/' + order.id),
+    onSuccess: () => {
+      onOrderDeleted(order.id);
+      void client.invalidateQueries({ queryKey: ['sheet-orders'] });
+      notify({ title: 'Заявка №' + displayNumber + ' удалена', variant: 'default' });
+    },
+    onError: (err) =>
+      notify({
+        title: 'Не удалось удалить заявку',
+        description: err instanceof ApiError ? err.message : undefined,
+        variant: 'danger',
+      }),
+  });
 
-  return (
-    <div className="workspace-panel-enter w-[460px] max-w-full border-l border-border bg-surface flex flex-col absolute right-0 top-0 bottom-0 z-30 shadow-[-12px_0_32px_rgba(0,0,0,0.45)]">
+  function canLeave() {
+    if (edits.pending.current || remove.isPending) {
+      notify({ title: 'Дождитесь сохранения заявки', variant: 'default' });
+      return false;
+    }
+    return !draft || window.confirm('Остались несохранённые данные. Закрыть заявку и сбросить их?');
+  }
+  function close() {
+    if (canLeave()) onClose();
+  }
+  function show(next: 'info' | 'payments') {
+    setTab(next);
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
+  useEffect(() => {
+    show(initialTab);
+  }, [initialTab]);
+  useEffect(() => {
+    const trigger = document.activeElement;
+    const target = isNewOrder
+      ? panel.current?.querySelector<HTMLElement>('.oc-account-trigger')
+      : panel.current;
+    target?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
+  }, [isNewOrder]);
+  useEffect(() => {
+    leaveGuard.current = canLeave;
+    const preventLoss = (event: BeforeUnloadEvent) => {
+      if (draft || edits.pending.current) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        document.querySelector('.scrim, [data-order-account][data-state="open"]')
+      )
+        return;
+      if (event.target instanceof Element && event.target.closest('select, [data-order-account]'))
+        return;
+      if (transfer) setTransfer(false);
+      else close();
+    };
+    const navigate = (event: MouseEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.altKey ||
+        event.button !== 0
+      )
+        return;
+      const link = event.target instanceof Element && event.target.closest('a[href]');
+      if (!link || link.getAttribute('target') === '_blank' || panel.current?.contains(link))
+        return;
+      if (!canLeave()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener('click', navigate, true);
+    window.addEventListener('beforeunload', preventLoss);
+    window.addEventListener('keydown', escape);
+    return () => {
+      leaveGuard.current = null;
+      document.removeEventListener('click', navigate, true);
+      window.removeEventListener('beforeunload', preventLoss);
+      window.removeEventListener('keydown', escape);
+    };
+  });
+
+  return createPortal(
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-label={'Карточка заявки №' + displayNumber}
+      className="workspace-panel-enter order-card"
+    >
       <header className="order-panel-header border-b border-border bg-elevated">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="text-[16px] font-extrabold text-text-primary">Заявка №{order.dailyNumber}</h2>
-          {order.internalId && (
-            <span className="order-internal-id">
-              <CopyButton value={order.internalId} label={order.internalId} title="Скопировать внутренний ID" />
-            </span>
-          )}
+        <div className="flex items-center gap-3">
+          <h2 className="text-[16px] font-extrabold text-text-primary">Заявка №{displayNumber}</h2>
+          <OrderElapsed order={order} />
         </div>
         <button
           type="button"
-          onClick={onClose}
+          onClick={close}
           className="order-panel-close rounded-md text-text-muted hover:text-text-primary hover:bg-hover"
           aria-label="Закрыть панель"
         >
           <X className="w-4 h-4" />
         </button>
         <div className="order-panel-details">
-          <span className="truncate font-semibold text-text-secondary" title={order.employeeName}>{order.employeeName}</span>
+          <span className="truncate font-semibold text-text-secondary" title={order.employeeName}>
+            {order.employeeName}
+          </span>
           <span className="shrink-0">Обновлено {formatDateTime(order.updatedAt)}</span>
         </div>
         {order.externalId && (
           <div className="order-panel-external">
-            <span className="shrink-0">ID с биржи</span>
-            <span className="truncate text-text-secondary" title={order.externalId}>{order.externalId}</span>
+            <span className="shrink-0">ID биржи</span>
+            <span className="truncate text-text-secondary" title={order.externalId}>
+              {order.externalId}
+            </span>
             <CopyButton value={order.externalId} />
           </div>
         )}
         {handoverLabel && (
-          <div className={cn('order-panel-transfer', order.handoverState === 'TRANSFERRED'
-            ? 'text-warning' : order.handoverState === 'CLAIMED' ? 'text-info' : 'text-accent')}>
+          <div
+            className={cn(
+              'order-panel-transfer',
+              order.handoverState === 'TRANSFERRED'
+                ? 'text-warning'
+                : order.handoverState === 'CLAIMED'
+                  ? 'text-info'
+                  : 'text-accent',
+            )}
+          >
             <ArrowRightLeft className="h-3 w-3 shrink-0" />
-            <span>{handoverLabel}{order.handoverState === 'TRANSFERRED' && ' · Только просмотр'}</span>
+            <span>
+              {handoverLabel}
+              {order.handoverState === 'TRANSFERRED' && ' · Только просмотр'}
+            </span>
           </div>
         )}
       </header>
 
-      {/* Вкладки панели как на референсе */}
       <div className="px-4 pt-3 border-b border-border flex items-center gap-4 bg-surface">
         <button
           type="button"
-          onClick={() => setPanelTab('info')}
+          aria-pressed={tab === 'info'}
+          onClick={() => show('info')}
           className={cn(
             'pb-3 text-[13px] font-bold border-b-2 transition-colors',
-            panelTab === 'info'
+            tab === 'info'
               ? 'border-accent text-text-primary'
               : 'border-transparent text-text-muted hover:text-text-primary',
           )}
@@ -454,10 +268,11 @@ export function SheetOrderPanel({
         </button>
         <button
           type="button"
-          onClick={() => setPanelTab('payments')}
+          aria-pressed={tab === 'payments'}
+          onClick={() => show('payments')}
           className={cn(
             'pb-3 text-[13px] font-bold border-b-2 transition-colors',
-            panelTab === 'payments'
+            tab === 'payments'
               ? 'border-accent text-text-primary'
               : 'border-transparent text-text-muted hover:text-text-primary',
           )}
@@ -466,746 +281,351 @@ export function SheetOrderPanel({
         </button>
       </div>
 
-      {(order.comment || order.handoverComment) && (
-        <div className="space-y-1.5 border-b border-border bg-bg/70 px-4 py-2.5">
-          {order.comment && (
-            <div className="rounded-md border border-border bg-elevated/60 px-2.5 py-2">
-              <div className="mb-0.5 text-[10px] font-semibold text-text-muted">Комментарий к заявке</div>
-              <p className="max-h-[96px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-text-primary">{order.comment}</p>
-            </div>
-          )}
-          {order.handoverComment && (
-            <div className="rounded-md border border-accent/30 bg-accent/10 px-2.5 py-2">
-              <div className="mb-0.5 text-[10px] font-semibold text-accent">Комментарий при передаче</div>
-              <p className="max-h-[96px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-text-primary">{order.handoverComment}</p>
-            </div>
-          )}
-        </div>
-      )}
+      <div ref={scroll} className="oc-scroll">
+        {(order.comment || order.handoverComment) && (
+          <div className="oc-comments space-y-1.5 border-b border-border bg-bg/70 px-4 py-2.5">
+            {order.comment && (
+              <div className="rounded-md border border-border bg-elevated/60 px-2.5 py-2">
+                <div className="mb-0.5 text-[10px] font-semibold text-text-muted">
+                  Комментарий к заявке
+                </div>
+                <p className="max-h-[96px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-text-primary">
+                  {order.comment}
+                </p>
+              </div>
+            )}
+            {order.handoverComment && (
+              <div className="rounded-md border border-accent/30 bg-accent/10 px-2.5 py-2">
+                <div className="mb-0.5 text-[10px] font-semibold text-accent">
+                  Комментарий при передаче
+                </div>
+                <p className="max-h-[96px] overflow-y-auto whitespace-pre-wrap break-words text-[12px] leading-5 text-text-primary">
+                  {order.handoverComment}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
-      {released && !readOnly && (
-        <p className="shrink-0 border-b border-border px-4 py-2 text-xs text-text-secondary">
-          Для исправления суммы, курса или чеков выберите «Нерелиз» в основной информации.
-        </p>
-      )}
-      <fieldset disabled={readOnly} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
-        {panelTab === 'info' && (
-          <>
-        {/* Финансовая сводка */}
-        <div className="grid grid-cols-2 gap-2.5 bg-elevated/60 border border-border rounded-lg p-3">
-          <div>
-            <div className="text-[11px] text-text-muted">Сумма заявки</div>
-            <div className="text-[14px] font-semibold tabular-nums">{formatRub(order.rubAmount)}</div>
-            <div className="text-[11px] text-text-muted tabular-nums">{formatUsdt(order.usdtAmount)}</div>
+        {error && (
+          <div role="alert" className="oc-error">
+            {error} Исправьте значение или повторите ввод.
           </div>
-          <div>
-            <div className="text-[11px] text-text-muted">Оплачено</div>
-            <div className="text-[13px] font-medium tabular-nums text-success">
-              {formatRub(order.paidRub)}
-            </div>
-            <div
-              className={cn(
-                'text-[12px] font-semibold tabular-nums',
-                Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-text-muted',
-              )}
-            >
-              {Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'} {formatRub(Math.abs(Number(order.remainingRub)))}
-            </div>
-          </div>
-          <div>
-            <div className="text-[11px] text-text-muted">Прибыль заявки ($)</div>
-            <div className="text-[13px] font-semibold tabular-nums text-accent">
-              {formatUsdt(order.profitUsdt)}
-            </div>
-            <div className="text-[11px] text-text-muted tabular-nums">{formatRub(order.profitRub)}</div>
-          </div>
-          <div>
-            <div className="text-[11px] text-text-muted">Личная прибыль ({order.sourceName || 'источник'})</div>
-            <div className="text-[13px] font-semibold tabular-nums text-success">
-              {formatUsdt(order.personalProfitUsdt)}
-            </div>
-          </div>
-        </div>
-
-        {/* Основные реквизиты заявки */}
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-2 gap-2">
+        )}
+        {order.hasIncompleteCalculation && (
+          <p className="oc-note oc-balance">
+            Расчёт неполный. Проверьте площадку и коэффициент в чеках.
+          </p>
+        )}
+        <div hidden={tab !== 'info'}>
+          <div className="grid grid-cols-2 gap-2.5 bg-elevated/60 border border-border rounded-lg p-3">
             <div>
-              <label className="block text-[11px] text-text-muted mb-1">ID заявки (с биржи)</label>
-              <Input aria-label="ID заявки (с биржи)"
-                value={externalId}
-                onChange={(e) => setExternalId(e.target.value)}
-                onBlur={() => {
-                  const val = externalId.trim() || null;
-                  if (val !== order.externalId) updateOrderMut.mutate({ externalId: val });
-                }}
-                placeholder="ID с биржи"
-                className="h-[30px] text-[12px]"
-              />
+              <div className="text-[11px] text-text-muted">Сумма заявки</div>
+              <div className="text-[14px] font-semibold tabular-nums">
+                {formatRub(order.rubAmount)}
+              </div>
+              <div className="text-[11px] text-text-muted tabular-nums">
+                {formatUsdt(order.usdtAmount)}
+              </div>
             </div>
             <div>
-              <label className="block text-[11px] text-text-muted mb-1">Аккаунт</label>
-              <select aria-label="Аккаунт"
-                value={order.accountId ?? ''}
-                onChange={(e) => updateOrderMut.mutate({ accountId: e.target.value || null })}
-                className="h-[30px] w-full rounded-md border border-border bg-bg px-2 text-[12px] text-text-primary"
-              >
-                <option value="">— Выберите —</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] text-text-muted mb-1">Источник</label>
-              <select aria-label="Источник"
-                value={order.sourceId ?? ''}
-                onChange={(e) => updateOrderMut.mutate({ sourceId: e.target.value || null })}
-                className="h-[30px] w-full rounded-md border border-border bg-bg px-2 text-[12px] text-text-primary"
-              >
-                <option value="">—</option>
-                {sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-text-muted mb-1">Статус</label>
-              <select aria-label="Статус" disabled={updateOrderMut.isPending || order.handoverState === 'TRANSFERRED'}
-                value={order.statusId ?? ''}
-                onChange={(e) => updateOrderMut.mutate({ statusId: e.target.value || null })}
+              <div className="text-[11px] text-text-muted">Оплачено</div>
+              <div className="text-[13px] font-medium tabular-nums text-success">
+                {formatRub(order.paidRub)}
+              </div>
+              <div
                 className={cn(
-                  'h-[30px] w-full rounded-md border px-2 text-[12px] font-medium',
-                  getDictBadgeClass(order.statusColor),
+                  'text-[12px] font-semibold tabular-nums',
+                  Number(order.remainingRub) !== 0 ? 'text-warning' : 'text-text-muted',
                 )}
               >
-                {statuses.map((st) => (
-                  <option
-                    key={st.id}
-                    value={st.id}
-                    style={{ color: getDictOptionColor(st.color) }}
-                  >
-                    ● {st.name}
-                  </option>
-                ))}
-              </select>
-              {!readOnly && !released && Number(order.remainingRub) < -1000 && (
-                <p className="mt-1 text-[11px] leading-4 text-warning">{isLead ? 'Проверьте перелив и выберите «Релиз» для подтверждения.' : 'Для релиза передайте тимлиду VH-ID из шапки заявки.'}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] text-text-muted mb-1">Telegram</label>
-              <Input aria-label="Telegram"
-                value={telegram}
-                onChange={(e) => setTelegram(e.target.value)}
-                onBlur={() => {
-                  const val = telegram.trim() || null;
-                  if (val !== order.telegram) updateOrderMut.mutate({ telegram: val });
-                }}
-                placeholder="@username"
-                className="h-[30px] text-[12px]"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-text-muted mb-1">Телеграм ID</label>
-              <Input aria-label="Телеграм ID"
-                value={telegramId}
-                onChange={(e) => setTelegramId(e.target.value)}
-                onBlur={() => {
-                  const val = telegramId.trim() || null;
-                  if (val !== order.telegramId) updateOrderMut.mutate({ telegramId: val });
-                }}
-                placeholder="1873745353"
-                className="h-[30px] text-[12px] tabular-nums"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] text-text-muted mb-1">Курс</label>
-              <Input aria-label="Курс" disabled={released}
-                value={rate}
-                onChange={(e) => setRate(e.target.value)}
-                onBlur={() => {
-                  const val = rate.replace(',', '.').trim();
-                  if (val && val !== order.rate) updateOrderMut.mutate({ rate: val }, { onError: () => setRate(order.rate) });
-                }}
-                placeholder="Курс"
-                className="h-[30px] text-[12px] tabular-nums"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-text-muted mb-1">Сумма заявки (RUB)</label>
-              <Input aria-label="Сумма заявки (RUB)" disabled={released}
-                value={rubAmount}
-                onChange={(e) => setRubAmount(e.target.value)}
-                onBlur={() => {
-                  const val = rubAmount.replace(',', '.').trim();
-                  if (val && val !== order.rubAmount) updateOrderMut.mutate({ rubAmount: val }, { onError: () => setRubAmount(order.rubAmount) });
-                }}
-                className="h-[30px] text-[12px] tabular-nums"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-text-muted mb-1">Комментарий</label>
-            <textarea aria-label="Комментарий"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              onBlur={() => {
-                const val = comment.trim() || null;
-                if (val !== order.comment) updateOrderMut.mutate({ comment: val });
-              }}
-              placeholder="Заметка по заявке..."
-              rows={3}
-              className="w-full resize-y rounded-md border border-border bg-bg px-2.5 py-2 text-[12px] leading-5 text-text-primary focus:border-accent focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Реквизиты */}
-        <div className="space-y-2.5 pt-3 border-t border-border">
-          <div className="flex items-center justify-between">
-            <h3 className="text-[13px] font-semibold text-text-primary">
-              Реквизиты ({order.phones.length > 0 ? order.phones.length : 1})
-            </h3>
-            <Button size="sm" variant="secondary" onClick={() => setAddingPhone((v) => !v)}>
-              <Plus className="w-3.5 h-3.5" />
-              Добавить реквизит
-            </Button>
-          </div>
-
-          {order.phones.length === 0 ? (
-            <div className="rounded-lg border border-border bg-bg p-2.5 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-text-secondary flex items-center gap-1">
-                  <Phone className="w-3 h-3 text-accent" />
-                  Реквизит 1
-                </span>
+                {Number(order.remainingRub) < 0 ? 'Перелив' : 'Остаток'}{' '}
+                {formatRub(Math.abs(Number(order.remainingRub)))}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  value={defaultPhone}
-                  onChange={(e) => setDefaultPhone(e.target.value)}
-                  onBlur={() => {
-                    const val = defaultPhone.trim();
-                    if (!val) return;
-                    const b = banks.find((x) => x.id === defaultBankId);
-                    void api
-                      .post<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/phones`, {
-                        phone: val,
-                        fullName: fullName.trim() || null,
-                        bankId: defaultBankId || null,
-                        bankName: b?.name ?? null,
-                      })
-                      .then((res) => syncAfterChange(res.order));
-                  }}
-                  placeholder="+7 ..."
-                  className="h-[30px] text-[12px]"
+            </div>
+            <div className="col-span-2">
+              <OrderProgress order={order} />
+            </div>
+            <div>
+              <div className="text-[11px] text-text-muted">Прибыль заявки ($)</div>
+              <div className="text-[13px] font-semibold tabular-nums text-accent">
+                {order.hasIncompleteCalculation ? '—' : formatUsdt(order.profitUsdt)}
+              </div>
+              <div className="text-[11px] text-text-muted tabular-nums">
+                {order.hasIncompleteCalculation ? '—' : formatRub(order.profitRub)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-text-muted">
+                Личная прибыль ({order.sourceName || 'источник'})
+              </div>
+              <div className="text-[13px] font-semibold tabular-nums text-success">
+                {order.hasIncompleteCalculation || order.personalProfitNeedsReview
+                  ? '—'
+                  : formatUsdt(order.personalProfitUsdt)}
+              </div>
+            </div>
+          </div>
+
+          <div className="oc-stack mt-5">
+            <div className="oc-pair">
+              <label className="oc-field">
+                ID заявки (с биржи)
+                <input
+                  aria-label="ID заявки (с биржи)"
+                  readOnly={readOnly}
+                  {...external}
+                  placeholder="ID с биржи"
+                  maxLength={64}
                 />
+              </label>
+              <div className="oc-field">
+                <span>Аккаунт</span>
+                <OrderAccountPicker
+                  accounts={availableAccounts}
+                  value={order.accountId ?? ''}
+                  disabled={readOnly}
+                  onChange={(id) => edits.save({ body: { accountId: id || null } })}
+                />
+              </div>
+            </div>
+            <div className="oc-pair">
+              <label className="oc-field">
+                Источник
                 <select
-                  value={defaultBankId}
+                  aria-label="Источник"
+                  disabled={readOnly}
+                  value={order.sourceId ?? ''}
+                  onChange={(e) => edits.save({ body: { sourceId: e.target.value || null } })}
+                >
+                  <option value="">Не выбран</option>
+                  {order.sourceId && !sources.some((s) => s.id === order.sourceId) && (
+                    <option value={order.sourceId}>{order.sourceName}</option>
+                  )}
+                  {sources.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="oc-field">
+                Статус
+                <select
+                  aria-label="Статус"
+                  disabled={readOnly || busy}
+                  value={order.statusId ?? ''}
+                  className={getDictBadgeClass(order.statusColor)}
                   onChange={(e) => {
-                    const nextId = e.target.value || null;
-                    setDefaultBankId(nextId ?? '');
-                    const b = banks.find((x) => x.id === nextId);
-                    if (defaultPhone.trim()) {
-                      void api
-                        .post<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/phones`, {
-                          phone: defaultPhone.trim(),
-                          fullName: fullName.trim() || null,
-                          bankId: nextId,
-                          bankName: b?.name ?? null,
-                        })
-                        .then((res) => syncAfterChange(res.order));
-                    } else {
-                      updateOrderMut.mutate({ bankId: nextId, bankName: b?.name ?? null });
+                    const statusId = e.target.value || null;
+                    const next = statuses.find((s) => s.id === statusId);
+                    if (
+                      paymentDraft &&
+                      (next?.workflowName ?? next?.name)?.toLowerCase() === 'релиз'
+                    ) {
+                      notify({
+                        title: 'Сначала завершите ввод чека на вкладке платежей',
+                        variant: 'warning',
+                      });
+                      return;
                     }
+                    edits.save({ body: { statusId } });
                   }}
-                  className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
                 >
-                  <option value="">Банк...</option>
-                  {banks.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
+                  {!order.statusId && <option value="">Без статуса</option>}
+                  {statuses.map((s) => (
+                    <option key={s.id} value={s.id} style={{ color: getDictOptionColor(s.color) }}>
+                      ● {s.name}
                     </option>
                   ))}
                 </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-text-muted">ФИО</label>
-                <Input aria-label="ФИО"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  onBlur={() => {
-                    const val = fullName.trim() || null;
-                    if (defaultPhone.trim() && val) {
-                      const b = banks.find((x) => x.id === defaultBankId);
-                      void api
-                        .post<{ order: SheetOrderDto }>(`/sheet-orders/${order.id}/phones`, {
-                          phone: defaultPhone.trim(),
-                          fullName: val,
-                          bankId: defaultBankId || null,
-                          bankName: b?.name ?? null,
-                        })
-                        .then((res) => syncAfterChange(res.order));
-                    } else if (val !== order.fullName) {
-                      updateOrderMut.mutate({ fullName: val });
-                    }
-                  }}
-                  placeholder="Введите ФИО получателя"
-                  className="h-[30px] text-[12px]"
-                />
-              </div>
+              </label>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {order.phones.map((ph, idx) => (
-                <PhoneBlock
-                  key={ph.id}
-                  item={ph}
-                  index={idx}
-                  orderId={order.id}
-                  banks={banks}
-                  onChanged={syncAfterChange}
+            <div className="oc-pair">
+              <label className="oc-field">
+                Telegram
+                <input
+                  aria-label="Telegram"
+                  {...edits.bind('telegram', order.telegram, 'telegram')}
+                  placeholder="@username"
+                  maxLength={120}
+                  readOnly={readOnly}
                 />
-              ))}
+              </label>
+              <label className="oc-field">
+                Telegram ID
+                <input
+                  aria-label="Телеграм ID"
+                  {...edits.bind('telegramId', order.telegramId, 'telegramId')}
+                  placeholder="ID в Telegram"
+                  maxLength={64}
+                  readOnly={readOnly}
+                />
+              </label>
             </div>
-          )}
-
-          {addingPhone && (
-            <div className="rounded-lg border border-accent/40 bg-accent/5 p-3 space-y-2">
-              <div className="text-[12px] font-medium text-text-primary">Новый реквизит</div>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="+7 ..."
-                  className="h-[30px] text-[12px]"
+            <div className="oc-pair">
+              <label className="oc-field">
+                Курс
+                <input
+                  aria-label="Курс"
+                  inputMode="decimal"
+                  {...edits.bind('rate', Number(order.rate) ? order.rate : '', 'rate', '', true)}
+                  placeholder="Курс"
+                  readOnly={readOnly || released}
                 />
-                <select
-                  value={newPhoneBankId}
-                  onChange={(e) => setNewPhoneBankId(e.target.value)}
-                  className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px]"
-                >
-                  <option value="">Банк...</option>
-                  {banks.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {(newPhoneBankObj?.name === 'Другой' || newPhoneBankObj?.name === 'Другое') && (
-                <Input
-                  value={newPhoneCustomBank}
-                  onChange={(e) => setNewPhoneCustomBank(e.target.value)}
-                  placeholder="Введите название банка..."
-                  className="h-[30px] text-[12px]"
+              </label>
+              <label className="oc-field">
+                Сумма заявки (RUB)
+                <input
+                  aria-label="Сумма заявки (RUB)"
+                  inputMode="decimal"
+                  {...edits.bind(
+                    'rubAmount',
+                    Number(order.rubAmount) ? order.rubAmount : '',
+                    'rubAmount',
+                    '',
+                    true,
+                  )}
+                  placeholder="0,00"
+                  readOnly={readOnly || released}
                 />
-              )}
-              <div>
-                <label className="mb-1 block text-[11px] text-text-muted">ФИО</label>
-                <Input aria-label="ФИО"
-                  value={newPhoneFullName}
-                  onChange={(e) => setNewPhoneFullName(e.target.value)}
-                  placeholder="Введите ФИО получателя"
-                  className="h-[30px] text-[12px]"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="ghost" onClick={() => setAddingPhone(false)}>
-                  Отмена
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={!newPhone.trim() || addPhoneMut.isPending}
-                  onClick={() => addPhoneMut.mutate()}
-                >
-                  Сохранить реквизит
-                </Button>
-              </div>
+              </label>
             </div>
+            <label className="oc-field oc-comment">
+              Комментарий
+              <textarea
+                aria-label="Комментарий"
+                {...edits.bind('comment', order.comment, 'comment')}
+                readOnly={readOnly}
+                placeholder="Заметка по заявке"
+                rows={3}
+                maxLength={1000}
+              />
+            </label>
+          </div>
+          <OrderRecipients
+            order={order}
+            activeId={receiptRecipient || viewedId}
+            edits={edits}
+            banks={banks}
+            readOnly={readOnly}
+            adding={adding}
+            setAdding={setAdding}
+          />
+          {transferAllowed && !transfer && (
+            <button
+              type="button"
+              className="oc-secondary mt-4 w-full"
+              onClick={() => {
+                if (paymentDraft || error || Object.keys(edits.values).length) {
+                  notify({
+                    title: 'Сначала сохраните или отмените незавершённый ввод',
+                    variant: 'warning',
+                  });
+                  return;
+                }
+                setTransfer(true);
+              }}
+            >
+              Передать заявку другому сотруднику
+            </button>
           )}
         </div>
-
-        {/* Передача заявки другому сотруднику */}
-        {!released && Number(order.remainingRub) > 0 && !['OPEN', 'ASSIGNED', 'TRANSFERRED'].includes(order.handoverState ?? '') && (
-          <div className="pt-2 border-t border-border space-y-2">
-            {!handoverOpen ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="w-full"
-                onClick={() => setHandoverOpen(true)}
-              >
-                Передать заявку другому сотруднику
-              </Button>
-            ) : (
-              <div className="rounded-lg border border-accent/40 bg-accent/10 p-2.5 space-y-2">
-                <div className="text-[11px] font-medium text-accent">
-                  Коллега получит новую заявку на {formatRub(Math.max(0, Number(order.remainingRub)))}. Чеки и прибыль за оплаченную часть останутся у вас.
-                </div>
-                <textarea
-                  value={handoverComment}
-                  onChange={(e) => setHandoverComment(e.target.value)}
-                  placeholder="Комментарий к передаче (необязательно)..."
-                  rows={3}
-                  className="w-full resize-y rounded-md border border-accent/40 bg-bg px-2.5 py-2 text-[12px] leading-5 text-text-primary focus:border-accent focus:outline-none"
-                />
-                <div className="flex justify-end gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => setHandoverOpen(false)}>
-                    Отмена
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={handoverMut.isPending}
-                    onClick={() => handoverMut.mutate()}
-                  >
-                    Подтвердить передачу
-                  </Button>
-                </div>
-              </div>
+        <div hidden={tab !== 'payments'}>
+          <div className="oc-context">
+            <span>{order.accountName || 'Аккаунт не выбран'}</span>
+            <span className={getDictBadgeClass(order.statusColor)}>
+              {order.statusName || 'Без статуса'}
+            </span>
+            {order.externalId && (
+              <span>
+                ID биржи {order.externalId}
+                <CopyButton quiet value={order.externalId} />
+              </span>
             )}
           </div>
-        )}
-          </>
-        )}
-
-        {panelTab === 'payments' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-[13px] font-semibold text-text-primary">
-              Платежи ({order.payments.length})
-            </h3>
-            {!released && !readOnly && Number(order.remainingRub) > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPayRub(order.remainingRub);
-                }}
-                className="text-[11px] text-accent hover:underline"
-              >
-                Подставить остаток ({formatRub(order.remainingRub)})
-              </button>
-            )}
-          </div>
-
-          {order.payments.length > 0 && (
-            <div className="space-y-2">
-              {order.payments.map((p, idx) => {
-                const isLost = p.status === SheetPaymentStatus.LOST;
-                const initUsdtDisplay = Number(p.usdtAmount).toFixed(4).replace(/\.?0+$/, '') || '0';
-                return (
-                <div
-                  key={p.id}
-                  className={cn(
-                    'rounded-lg border p-2.5 space-y-2 transition-colors',
-                    isLost
-                      ? 'border-danger bg-danger/25 shadow-[inset_0_0_0_1px_rgba(244,63,94,0.3)]'
-                      : p.needsMerchant
-                        ? 'border-warning/70 bg-warning/10'
-                        : 'border-border bg-bg',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-semibold text-text-secondary flex items-center gap-1.5 flex-wrap">
-                      <span className={isLost ? 'text-danger' : undefined}>Платёж {idx + 1}</span>
-                      {isLost && (
-                        <span className="px-1.5 py-0.5 rounded bg-critical text-white text-[10px] font-semibold">
-                          Потеряшка
-                        </span>
-                      )}
-                      {p.coefficient !== null ? (
-                        <span className={cn('font-normal tabular-nums', isLost ? 'text-danger' : 'text-text-muted')}>
-                          × {Number(p.coefficient)} = {Number(p.effectiveUsdt).toFixed(2)} $
-                        </span>
-                      ) : (
-                        <span className="px-1.5 py-0.5 rounded bg-warning/20 text-warning text-[10px] font-medium">
-                          Нет площадки
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <select
-                        value={p.status}
-                        onChange={(e) => {
-                          if (e.target.value === SheetPaymentStatus.LOST && !isLost) {
-                            setLostDraft({
-                              mode: 'existing',
-                              paymentId: p.id,
-                              preview: {
-                                orderNumber: order.orderNumber,
-                                dailyNumber: order.dailyNumber,
-                                telegram: order.telegram,
-                                telegramId: order.telegramId,
-                                fullName: order.fullName,
-                                requisite: p.requisite || order.phone,
-                                bankName: p.bankName || order.bankName,
-                                merchantName: p.merchantName,
-                                rubAmount: p.rubAmount,
-                                usdtAmount: p.usdtAmount,
-                                initialPlatformOrderId: p.platformOrderId ?? null,
-                                initialComment: p.comment ?? null,
-                              },
-                            });
-                            return;
-                          }
-                          updatePaymentMut.mutate({
-                            paymentId: p.id,
-                            patch: { status: e.target.value },
-                          });
-                        }}
-                        aria-label={`Статус платежа ${idx + 1}`}
-                        className={cn(
-                          'h-[24px] rounded-md border px-1.5 text-[11px] font-medium focus:outline-none cursor-pointer',
-                          isLost
-                            ? 'border-danger bg-critical text-white font-semibold'
-                            : 'border-border bg-surface text-text-secondary',
-                        )}
-                      >
-                        <option value={SheetPaymentStatus.PAID}>Проведён</option>
-                        <option value={SheetPaymentStatus.LOST}>Потеряшка</option>
-                      </select>
-                      <button
-                        type="button"
-                        disabled={released} onClick={() => deletePaymentMut.mutate(p.id)}
-                        className={cn('p-1 shrink-0', isLost ? 'text-danger hover:text-text-primary' : 'text-text-muted hover:text-danger')}
-                        title="Удалить платёж"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="payment-fields grid grid-cols-3 gap-1.5">
-                    <div>
-                      <label className="block text-[10px] text-text-muted mb-0.5">Рубли</label>
-                      <input aria-label="Рубли" disabled={released}
-                        defaultValue={p.rubAmount}
-                        key={`rub-${p.id}-${p.rubAmount}`}
-                        onBlur={(e) => {
-                          const val = e.target.value.replace(',', '.').trim();
-                          e.target.value = p.rubAmount;
-                          if (val && val !== p.rubAmount) {
-                            updatePaymentMut.mutate({ paymentId: p.id, patch: { rubAmount: val } });
-                          }
-                        }}
-                        className="w-full h-[28px] rounded-md border border-border bg-surface px-2 text-[12px] tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-text-muted mb-0.5">Доллары $</label>
-                      <input aria-label="Доллары $" disabled={released}
-                        defaultValue={initUsdtDisplay}
-                        key={`usdt-${p.id}-${p.usdtAmount}-${p.isAutoUsdt}`}
-                        onBlur={(e) => {
-                          const val = e.target.value.replace(',', '.').trim();
-                          e.target.value = initUsdtDisplay;
-                          if (val && val !== initUsdtDisplay) {
-                            updatePaymentMut.mutate({ paymentId: p.id, patch: { usdtAmount: val, isAutoUsdt: false } });
-                          }
-                        }}
-                        className="w-full h-[28px] rounded-md border border-border bg-surface px-2 text-[12px] tabular-nums"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] text-text-muted mb-0.5">Площадка</label>
-                      <select aria-label="Площадка" disabled={released}
-                        value={p.merchantId ?? ''}
-                        onChange={(e) =>
-                          updatePaymentMut.mutate({
-                            paymentId: p.id,
-                            patch: { merchantId: e.target.value },
-                          })
-                        }
-                        className={cn(
-                          'w-full h-[28px] rounded-md border bg-surface px-1.5 text-[11px]',
-                          !p.merchantId ? 'border-warning/70 text-warning' : 'border-border',
-                        )}
-                      >
-                        <option value="" disabled>Площадка</option>
-                        {merchants.map((m) => {
-                          const shiftCoef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
-                          return (
-                            <option key={m.id} value={m.id}>
-                              {m.name} ({Number(shiftCoef)})
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-                  </div>
-
-                  {(p.bankName || p.requisite || p.comment) && (
-                    <div className="text-[11px] text-text-muted break-words">
-                      {[p.bankName, p.requisite, p.comment].filter(Boolean).join(' · ')}
-                    </div>
-                  )}
-                </div>
-                );
-              })}
-            </div>
-          )}
-
-          {!released && !readOnly && (
-          <div className="rounded-lg border border-border bg-elevated p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="text-[12px] font-medium text-text-primary">Добавить платёж</div>
-              {selectedMerchant && previewCoef !== null ? (
-                <div className="text-[11px] text-text-muted tabular-nums">
-                  Коэф ({SHEET_SHIFT_PERIOD_LABELS[order.shiftPeriod]}):{' '}
-                  <span className="text-text-primary font-medium">{previewCoef}</span>
-                  {previewEffectiveUsdt !== null && previewUsdtInput > 0 && (
-                    <span className="text-accent ml-1.5">→ {previewEffectiveUsdt.toFixed(2)} $</span>
-                  )}
-                </div>
-              ) : (
-                <div className="text-[11px] text-warning">Выберите площадку</div>
-              )}
-            </div>
-            <div className="payment-fields grid grid-cols-3 gap-2">
-              <Input
-                value={payRub}
-                 onChange={(e) => setPayRub(e.target.value)}
-                onKeyDown={(e) => {
-                   if (e.key === 'Enter' && payRub.trim() && payUsdt.trim() && selectedMerchant && !addPaymentMut.isPending) {
-                    addPaymentMut.mutate();
-                  }
-                }}
-                placeholder="Рубли"
-                className="h-[32px] text-[12px] tabular-nums"
-              />
-              <Input
-                value={payUsdt}
-                 onChange={(e) => setPayUsdt(e.target.value)}
-                placeholder="Доллары $"
-                className="h-[32px] text-[12px] tabular-nums"
-              />
-              <select
-                aria-label="Площадка нового платежа" required
-                value={payMerchantId}
-                onChange={(e) => setPayMerchantId(e.target.value)}
-                className="h-[32px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
-              >
-                <option value="" disabled>Площадка</option>
-                {merchants.map((m) => {
-                  const shiftCoef = resolveMerchantCoefficientForShift(m, order.shiftPeriod);
-                  return (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({Number(shiftCoef)})
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-            {order.phones.length > 0 && (
-              <select
-                value={payPhoneId}
-                onChange={(e) => setPayPhoneId(e.target.value)}
-                className="h-[30px] w-full rounded-md border border-border bg-surface px-2 text-[12px] text-text-primary"
-              >
-                {order.phones.map((ph, idx) => (
-                  <option key={ph.id} value={ph.id}>
-                    Номер {idx + 1}: {ph.phone}
-                    {ph.bankName ? ` · ${ph.bankName}` : ''}
-                    {ph.fullName ? ` · ${ph.fullName}` : ''}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="payment-actions flex gap-2">
-              <select
-                value={payStatus}
-                onChange={(e) => setPayStatus(e.target.value as SheetPaymentStatus)}
-                aria-label="Статус нового платежа"
-                className={cn(
-                  'h-[30px] rounded-md border px-2 text-[11px] font-medium shrink-0 focus:outline-none',
-                  payStatus === SheetPaymentStatus.LOST
-                    ? 'border-danger bg-critical text-white'
-                    : 'border-border bg-surface text-text-primary',
-                )}
-              >
-                <option value={SheetPaymentStatus.PAID}>Проведён</option>
-                <option value={SheetPaymentStatus.LOST}>Потеряшка</option>
-              </select>
-              <Input
-                value={payComment}
-                onChange={(e) => setPayComment(e.target.value)}
-                placeholder="Комментарий к платежу"
-                className="h-[30px] text-[12px]"
-              />
-              <Button
-                size="sm"
-                variant="primary"
-                 disabled={!payRub.trim() || !payUsdt.trim() || !selectedMerchant || addPaymentMut.isPending}
-                onClick={() => addPaymentMut.mutate()}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Добавить
-              </Button>
-            </div>
-          </div>
-          )}
+          <OrderProgress order={order} />
+          <OrderPayments
+            order={order}
+            viewedId={viewedId}
+            selection={receiptRecipient}
+            setSelection={setReceiptRecipient}
+            displayNumber={displayNumber}
+            edits={edits}
+            merchants={merchants}
+            released={released}
+            readOnly={readOnly}
+            dirty={setPaymentDraft}
+          />
         </div>
-        )}
-      </fieldset>
-
-      <div className="px-4 py-3 border-t border-border flex items-center justify-between">
+      </div>
+      {transfer && transferAllowed && (
+        <div className="oc-handover">
+          <p>
+            Получатель начнёт с <strong>{formatRub(remaining)}</strong> и нулевой прибыли. Чеки и
+            прибыль за оплаченную часть останутся у вас.
+          </p>
+          <textarea
+            aria-label="Комментарий к передаче"
+            placeholder="Комментарий к передаче"
+            rows={2}
+            value={message}
+            maxLength={1000}
+            disabled={busy}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+          <div className="oc-end">
+            <button
+              type="button"
+              className="oc-secondary"
+              disabled={busy}
+              onClick={() => {
+                setTransfer(false);
+                setMessage('');
+              }}
+            >
+              Отмена
+            </button>
+            <button
+              type="button"
+              className="oc-primary"
+              disabled={busy || paymentDraft || Boolean(error)}
+              onClick={() => {
+                if (edits.pending.current) return;
+                edits.save({
+                  method: 'post',
+                  path: '/handover',
+                  body: { comment: message.trim() || null },
+                  saved: () => {
+                    setTransfer(false);
+                    setMessage('');
+                    notify({ title: 'Заявка отправлена в «Передачки»', variant: 'success' });
+                  },
+                });
+              }}
+            >
+              Подтвердить передачу
+            </button>
+          </div>
+        </div>
+      )}
+      <footer className="px-4 py-3 border-t border-border flex items-center justify-between">
         <Button
           size="sm"
           variant="danger"
-          disabled={readOnly || deleteOrderMut.isPending}
+          disabled={readOnly || busy || remove.isPending}
           onClick={() => {
-            if (window.confirm(`Удалить заявку №${order.dailyNumber}?`)) {
-              deleteOrderMut.mutate();
-            }
+            if (window.confirm('Удалить заявку №' + displayNumber + '?')) remove.mutate();
           }}
         >
           <Trash2 className="w-3.5 h-3.5" />
           Удалить заявку
         </Button>
-        <Button size="sm" variant="secondary" onClick={onClose}>
+        <Button size="sm" variant="secondary" onClick={close}>
           Закрыть
         </Button>
-      </div>
-
-      <LostCaseModal
-        open={Boolean(lostDraft)}
-        preview={lostDraft?.preview ?? null}
-        isPending={updatePaymentMut.isPending}
-        onClose={() => setLostDraft(null)}
-        onConfirm={({ platformOrderId, comment: caseComment }) => {
-          if (!lostDraft) return;
-          if (lostDraft.mode === 'existing' && lostDraft.paymentId) {
-            updatePaymentMut.mutate(
-              {
-                paymentId: lostDraft.paymentId,
-                patch: {
-                  status: SheetPaymentStatus.LOST,
-                  platformOrderId,
-                  comment: caseComment,
-                },
-              },
-              { onSuccess: () => setLostDraft(null) },
-            );
-          }
-        }}
-      />
-    </div>
+      </footer>
+    </aside>,
+    document.body,
   );
 }

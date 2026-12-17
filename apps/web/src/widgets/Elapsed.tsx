@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { SheetOrderDto } from '@processing/shared';
 import { serverNow } from '../shared/api/client';
-import { Clock } from '../shared/ui/icons';
-import { elapsedLabel, orderDuration, runningOrder } from '../shared/lib/workTools';
+import { compactOrderDuration, elapsedLabel, orderDuration, orderTimerTone, runningOrder } from '../shared/lib/workTools';
 
 const listeners = new Set<() => void>();
 let timer: number | undefined;
@@ -35,10 +34,9 @@ function OrderTimer({ start }: { start: string }) {
   useSyncExternalStore(subscribe, second);
   const duration = orderDuration(start, serverNow());
   return (
-    <span className="order-timer" data-long={duration.length > 8 || undefined} title="Время в работе · часы, минуты, секунды">
-      <Clock className="shrink-0" />
-      <span className="sr-only">В работе </span>
-      {duration}
+    <span className="order-timer" data-tone={orderTimerTone(duration)} title={`В работе ${duration} (ч:мм:сс)`}>
+      <span className="sr-only">В работе {duration}</span>
+      <span aria-hidden="true">{compactOrderDuration(duration)}</span>
     </span>
   );
 }

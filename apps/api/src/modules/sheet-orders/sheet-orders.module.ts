@@ -19,7 +19,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { EmployeeRole, Prisma, SheetPaymentStatus, SheetShiftPeriod, ShiftStatus } from '@prisma/client';
+import { EmployeeRole, Prisma, type SheetPayment, SheetPaymentStatus, SheetShiftPeriod, ShiftStatus } from '@prisma/client';
 import {
   aggregateVhodAnalytics,
   calculateSheetOrderVhod,
@@ -128,6 +128,8 @@ const phoneUpdateSchema = z.object({
 
 const paymentCreateSchema = z.object({
   confirmation,
+  phoneId: z.string().uuid().nullable().optional(),
+  clientRequestId: z.string().uuid().optional(),
   rubAmount: rubDecimalStr('Некорректная сумма платежа (до 2 знаков после запятой)'),
   usdtAmount: usdtInputDecimalStr('Некорректная сумма USDT').refine(
     (value) => Number(value) > 0,
@@ -177,16 +179,12 @@ export function checkReceipt(rub: string, usdt: string, rate: string, answer?: s
   }
 }
 
-export function checkRelease(remaining: string, role: EmployeeRole, answer?: string) {
+export function checkRelease(remaining: string, answer?: string) {
   const delta = Number(remaining);
-  if (delta > 800) throw new BadRequestException('Недолив больше 800 ₽. Добавьте чек или передайте остаток.');
   if (delta > 0) {
     requireConfirmation(answer, 'release:' + remaining, `Недолив ${remaining} ₽. КА согласовал получение меньшей суммы? Подтвердите релиз.`);
-  } else if (delta < -500) {
-    if (delta < -1000 && role !== EmployeeRole.TEAM_LEAD) {
-      throw new ForbiddenException('Перелив больше 1 000 ₽. Передайте VH-ID тимлиду, чтобы он подтвердил релиз в заявке.');
-    }
-    requireConfirmation(answer, 'release:' + remaining, `Перелив ${-delta} ₽. Подтвердить релиз${delta < -1000 ? ' как тимлид' : ''}?`);
+  } else if (delta < 0) {
+    requireConfirmation(answer, 'release:' + remaining, `Перелив ${-delta} ₽. Подтвердить релиз?`);
   }
 }
 
@@ -211,6 +209,46 @@ const handoverAssignSchema = z.object({
   targetEmployeeId: z.string().uuid('Укажите сотрудника-получателя'),
   comment: z.string().trim().max(500).nullable().optional(),
 });
+
+type Recipient = {
+  phone: string | null;
+  fullName: string | null;
+  bankId: string | null;
+  bankName: string | null;
+};
+type OrderRecipient = Recipient & { phones: Array<Recipient & { id: string; requisite: string | null }> };
+
+// Some older rows have a name only on the order. Never share it with a second recipient.
+function phoneFullName(order: OrderRecipient, phone: OrderRecipient['phones'][number]) {
+  if (phone.fullName) return phone.fullName;
+  return phone.id === order.phones[0]?.id && phone.phone === order.phone && phone.bankId === order.bankId &&
+    phone.bankName === order.bankName ? order.fullName ?? null : null;
+}
+
+function paymentRecipient(p: Pick<SheetPayment,
+  'phoneId' | 'recipientFullName' | 'recipientPhone' | 'clientRequestId' | 'requisite' | 'bankId' | 'bankName'>,
+  order: OrderRecipient,
+) {
+  if (p.phoneId || p.recipientPhone || p.recipientFullName || p.clientRequestId) {
+    return {
+      phoneId: p.phoneId ?? null,
+      recipientPhone: p.recipientPhone ?? null,
+      recipientFullName: p.recipientFullName ?? null,
+    };
+  }
+  // Legacy payments have no snapshot. Only use an unambiguous exact match, without a backfill.
+  const phones = order.phones ?? [];
+  const matches = phones.filter(ph => (ph.phone === p.requisite || (!!ph.requisite && ph.requisite === p.requisite))
+    && (!p.bankId || ph.bankId === p.bankId) && (!p.bankName || ph.bankName === p.bankName));
+  const match = matches.length === 1 ? matches[0] : undefined;
+  const primary = !phones.length && (!p.requisite || p.requisite === order.phone)
+    && (!p.bankId || p.bankId === order.bankId) && (!p.bankName || p.bankName === order.bankName);
+  return {
+    phoneId: null,
+    recipientPhone: match?.phone ?? p.requisite ?? (primary ? order.phone : null) ?? null,
+    recipientFullName: match ? phoneFullName(order, match) : primary ? order.fullName ?? null : null,
+  };
+}
 
 function mapOrder(row: any, empNameMap?: Map<string, string>): SheetOrderDto {
   return {
@@ -262,7 +300,7 @@ function mapOrder(row: any, empNameMap?: Map<string, string>): SheetOrderDto {
       id: ph.id,
       sheetOrderId: ph.sheetOrderId,
       phone: ph.phone,
-      fullName: ph.fullName ?? null,
+      fullName: phoneFullName(row, ph),
       bankId: ph.bankId ?? null,
       bankName: ph.bankName ?? ph.bank?.name ?? null,
       requisite: ph.requisite ?? null,
@@ -274,6 +312,8 @@ function mapOrder(row: any, empNameMap?: Map<string, string>): SheetOrderDto {
       const mappedPayments = (row.payments ?? []).map((p: any) => ({
         id: p.id,
         sheetOrderId: p.sheetOrderId,
+        clientRequestId: p.clientRequestId ?? null,
+        ...paymentRecipient(p, row),
         rubAmount: p.rubAmount.toString(),
         rate: p.rate.toString(),
         usdtAmount: p.usdtAmount.toString(),
@@ -367,6 +407,31 @@ const SUMMARY_SELECT = {
   },
 } as const;
 type SummaryRow = Prisma.SheetOrderGetPayload<{ select: typeof SUMMARY_SELECT }>;
+
+const outgoingStates = ['OPEN', 'ASSIGNED', 'TRANSFERRED'];
+const outgoingWhere = {
+  OR: [
+    { handoverState: { in: outgoingStates } },
+    { status: { workflowName: { contains: 'передача', mode: 'insensitive' as const } } },
+  ],
+};
+
+export function orderQuickCounts(rows: Array<{
+  handoverState?: string | null;
+  statusName?: string | null;
+  statusWorkflowName?: string | null;
+  payments: Array<{ status?: string }>;
+}>) {
+  const counts = { all: rows.length, working: 0, handover: 0, released: 0, lost: 0 };
+  for (const row of rows) {
+    const status = (row.statusWorkflowName ?? row.statusName ?? '').trim().toLowerCase();
+    if (outgoingStates.includes(row.handoverState ?? '') || status.includes('передача')) counts.handover++;
+    else if (status === 'релиз') counts.released++;
+    else counts.working++;
+    if (row.payments.some(p => p.status === 'LOST')) counts.lost++;
+  }
+  return counts;
+}
 
 @Injectable()
 export class SheetOrdersService {
@@ -500,15 +565,22 @@ export class SheetOrdersService {
         { bankName: { contains: q, mode: 'insensitive' } },
         { comment: { contains: q, mode: 'insensitive' } },
         { requisite: { contains: q, mode: 'insensitive' } },
+        { recipientFullName: { contains: q, mode: 'insensitive' } },
+        { recipientPhone: { contains: q, mode: 'insensitive' } },
+        {
+          phoneId: null, recipientFullName: null, recipientPhone: null, clientRequestId: null,
+          sheetOrder: { OR: [
+            { fullName: { contains: q, mode: 'insensitive' } },
+            { phone: { contains: q, mode: 'insensitive' } },
+            { bankName: { contains: q, mode: 'insensitive' } },
+          ] },
+        },
         { platformOrderId: { contains: q, mode: 'insensitive' } },
         {
           sheetOrder: {
             OR: [
               ...(Number.isInteger(numQ) && numQ > 0 ? [{ orderNumber: numQ }, { dailyNumber: numQ }] : []),
               { externalId: { contains: q, mode: 'insensitive' } },
-              { fullName: { contains: q, mode: 'insensitive' } },
-              { phone: { contains: q, mode: 'insensitive' } },
-              { bankName: { contains: q, mode: 'insensitive' } },
               { telegram: { contains: q, mode: 'insensitive' } },
               { telegramId: { contains: q, mode: 'insensitive' } },
               { employee: { displayName: { contains: q, mode: 'insensitive' } } },
@@ -537,7 +609,12 @@ export class SheetOrdersService {
             telegramId: true,
             fullName: true,
             phone: true,
+            bankId: true,
             bankName: true,
+            phones: {
+              select: { id: true, phone: true, fullName: true, bankId: true, bankName: true, requisite: true },
+              orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+            },
             employee: { select: { displayName: true } },
           },
         },
@@ -553,10 +630,12 @@ export class SheetOrdersService {
       const usdtStr = p.usdtAmount.toString();
       rubValues.push(rubStr);
       usdtValues.push(usdtStr);
+      const recipient = paymentRecipient(p, p.sheetOrder);
 
       return {
         id: p.id,
         sheetOrderId: p.sheetOrderId,
+        ...recipient,
         orderNumber: p.sheetOrder.orderNumber,
         dailyNumber: p.sheetOrder.dailyNumber,
         lostAt: p.lostAt?.toISOString(),
@@ -572,13 +651,13 @@ export class SheetOrdersService {
         merchantId: p.merchantId ?? null,
         merchantName: p.merchantName ?? p.merchant?.name ?? null,
         bankId: p.bankId ?? null,
-        bankName: p.bankName ?? p.bank?.name ?? p.sheetOrder.bankName ?? null,
-        requisite: p.requisite ?? p.sheetOrder.phone ?? null,
+        bankName: p.bankName ?? p.bank?.name ?? null,
+        requisite: p.requisite ?? recipient.recipientPhone,
         platformOrderId: p.platformOrderId ?? null,
         telegram: p.sheetOrder.telegram ?? null,
         telegramId: p.sheetOrder.telegramId ?? null,
-        fullName: p.sheetOrder.fullName ?? null,
-        phone: p.sheetOrder.phone ?? null,
+        fullName: recipient.recipientFullName,
+        phone: recipient.recipientPhone,
         comment: p.comment ?? null,
         status: p.status as any,
         createdAt: p.createdAt.toISOString(),
@@ -720,9 +799,9 @@ export class SheetOrdersService {
     return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
   }
 
-  private async resolveBank(bankId?: string | null, bankName?: string | null) {
+  private async resolveBank(bankId?: string | null, bankName?: string | null, db: Prisma.TransactionClient = this.prisma) {
     if (!bankId) return { bankId: null, bankName: bankName ?? null };
-    const bank = await this.prisma.orderBankConfig.findUnique({ where: { id: bankId } });
+    const bank = await db.orderBankConfig.findUnique({ where: { id: bankId } });
     if (!bank) throw new BadRequestException('Указанный банк не найден');
     const isOther = bank.name === 'Другое' || bank.name === 'Другой';
     const resolvedName = isOther ? (bankName ?? bank.name) : bank.name;
@@ -751,6 +830,7 @@ export class SheetOrdersService {
       page?: string;
       pageSize?: string;
       onlyLost?: string;
+      quick?: string;
       shiftPeriod?: string;
       dailyDate?: string;
       excludeSelf?: string;
@@ -831,9 +911,23 @@ export class SheetOrdersService {
     const pageSize = paginated && Number.isInteger(requestedPageSize) && requestedPageSize > 0
       ? Math.min(requestedPageSize, 100)
       : 50;
-    const visibleWhere = query.onlyLost === 'true'
-      ? { ...where, payments: { some: { status: SheetPaymentStatus.LOST } } }
-      : where;
+    const quick = query.onlyLost === 'true' ? 'lost' : query.quick;
+    const visibleWhere = { ...where };
+    if (quick === 'lost') {
+      visibleWhere.payments = { some: { status: SheetPaymentStatus.LOST } };
+    } else if (quick === 'handover') {
+      visibleWhere.AND = [outgoingWhere];
+    } else if (quick === 'working' || quick === 'released') {
+      const released = { status: { workflowName: { equals: 'Релиз', mode: 'insensitive' } } };
+      visibleWhere.AND = [
+        { OR: [{ handoverState: null }, { handoverState: { notIn: outgoingStates } }] },
+        quick === 'released' ? released : { OR: [
+          { statusId: null },
+          { status: { workflowName: { not: 'Релиз', mode: 'insensitive' },
+            NOT: { workflowName: { contains: 'передача', mode: 'insensitive' } } } },
+        ] },
+      ];
+    }
 
     const [rows, summaryRows, totalItems, merchantRows] = await Promise.all([
       this.prisma.sheetOrder.findMany({
@@ -842,7 +936,7 @@ export class SheetOrdersService {
         orderBy: [{ [sortBy]: sortDir }, { id: 'asc' }],
         ...(paginated ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
       }),
-      paginated || query.onlyLost === 'true'
+      paginated || quick
         ? this.getSummaryRows(where)
         : Promise.resolve(null),
       paginated
@@ -893,6 +987,7 @@ export class SheetOrdersService {
       page,
       pageSize,
       noActiveShift,
+      quickCounts: orderQuickCounts(summaryItems),
       summary: aggregateVhodAnalytics(summaryItems, merchantGroupMap),
     };
   }
@@ -1094,12 +1189,22 @@ export class SheetOrdersService {
     }
   }
 
+  private async lockRecipients(tx: Prisma.TransactionClient, orderId: string, auth: AuthenticatedContext) {
+    await tx.$queryRaw`SELECT id FROM sheet_orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+    const order = await tx.sheetOrder.findUnique({
+      where: { id: orderId },
+      include: { shift: { select: { status: true } }, phones: ORDER_INCLUDE.phones },
+    });
+    if (!order) throw new NotFoundException('Заявка не найдена');
+    this.assertOrderEditable(auth, order);
+    return order;
+  }
+
   async update(auth: AuthenticatedContext, id: string, body: z.infer<typeof updateSheetOrderSchema>) {
     const existing = await this.prisma.sheetOrder.findUnique({
       where: { id },
       include: {
         shift: { select: { status: true } },
-        phones: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
         payments: true,
       },
     });
@@ -1188,7 +1293,8 @@ export class SheetOrdersService {
       }
       // Поля основной строки и первого номера описывают одного получателя.
       if (body.phone !== undefined || body.fullName !== undefined || bankUpdate !== null) {
-        const firstPhone = existing.phones[0];
+        const current = await this.lockRecipients(tx, id, auth);
+        const firstPhone = current.phones[0];
         if (firstPhone) {
           if (body.phone !== undefined && !body.phone) {
             await tx.sheetOrderPhone.delete({ where: { id: firstPhone.id } });
@@ -1207,9 +1313,9 @@ export class SheetOrdersService {
             data: {
               sheetOrderId: id,
               phone: body.phone,
-              fullName: body.fullName ?? existing.fullName,
-              bankId: bankUpdate?.bankId ?? existing.bankId,
-              bankName: bankUpdate?.bankName ?? existing.bankName,
+              fullName: body.fullName !== undefined ? body.fullName : current.fullName,
+              bankId: bankUpdate ? bankUpdate.bankId : current.bankId,
+              bankName: bankUpdate ? bankUpdate.bankName : current.bankName,
               sortOrder: 0,
             },
           });
@@ -1263,6 +1369,7 @@ export class SheetOrdersService {
           appliedProfitPercent: profitPercent,
         },
       });
+      if (body.phone !== undefined && !body.phone) await this.syncPrimaryPhoneTx(tx, id);
       await this.audit.log(tx, {
         employeeId: auth.employeeId,
         action: 'SHEET_ORDER_UPDATED',
@@ -1285,7 +1392,7 @@ export class SheetOrdersService {
           sourceId: body.sourceId ?? existing.sourceId,
         },
       });
-      return this.recalculateOrderPaymentsTx(tx, id, { auth, patch: body, statusChanged: body.statusId !== undefined && body.statusId !== existing.statusId });
+      return this.recalculateOrderPaymentsTx(tx, id, { patch: body, statusChanged: body.statusId !== undefined && body.statusId !== existing.statusId });
     });
 
     this.emitChange(updated.id, updated.employeeId, undefined, broadcastHandover);
@@ -1316,13 +1423,13 @@ export class SheetOrdersService {
     return { deleted: true };
   }
 
-  private async syncPrimaryPhoneTx(tx: any, orderId: string) {
-    const phones = await tx.sheetOrderPhone.findMany({
+  private async syncPrimaryPhoneTx(tx: Prisma.TransactionClient, orderId: string, primaryChanged = true) {
+    if (!primaryChanged) return tx.sheetOrder.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
+    const first = await tx.sheetOrderPhone.findFirst({
       where: { sheetOrderId: orderId },
       include: { bank: { select: { name: true } } },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
-    const first = phones[0];
     return tx.sheetOrder.update({
       where: { id: orderId },
       data: first
@@ -1332,35 +1439,31 @@ export class SheetOrdersService {
             bankId: first.bankId ?? null,
             bankName: first.bankName ?? first.bank?.name ?? null,
           }
-        : { phone: null },
+        : { phone: null, fullName: null, bankId: null, bankName: null },
       include: ORDER_INCLUDE,
     });
   }
 
   async addPhone(auth: AuthenticatedContext, orderId: string, body: z.infer<typeof phoneCreateSchema>) {
-    const order = await this.prisma.sheetOrder.findUnique({
-      where: { id: orderId },
-      include: { shift: { select: { status: true } } },
-    });
-    if (!order) throw new NotFoundException('Заявка не найдена');
-    this.assertOrderEditable(auth, order);
-
-    const bank = await this.resolveBank(body.bankId, body.bankName);
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
-      const count = await tx.sheetOrderPhone.count({ where: { sheetOrderId: orderId } });
+      const order = await this.lockRecipients(tx, orderId, auth);
+      const first = !order.phones.length;
+      const bank = first && body.bankId === undefined && body.bankName === undefined
+        ? { bankId: order.bankId, bankName: order.bankName }
+        : await this.resolveBank(body.bankId, body.bankName, tx);
       await tx.sheetOrderPhone.create({
         data: {
           sheetOrderId: orderId,
           phone: body.phone,
-          fullName: body.fullName ?? (count === 0 ? order.fullName : null),
+          fullName: body.fullName !== undefined ? body.fullName : first ? order.fullName : null,
           bankId: bank.bankId,
           bankName: bank.bankName,
           requisite: body.requisite ?? null,
           comment: body.comment ?? null,
-          sortOrder: count,
+          sortOrder: (order.phones.at(-1)?.sortOrder ?? -1) + 1,
         },
       });
-      return this.syncPrimaryPhoneTx(tx, orderId);
+      return this.syncPrimaryPhoneTx(tx, orderId, first);
     });
 
     this.emitChange(orderId, updatedOrder.employeeId);
@@ -1373,37 +1476,27 @@ export class SheetOrdersService {
     phoneId: string,
     body: z.infer<typeof phoneUpdateSchema>,
   ) {
-    const order = await this.prisma.sheetOrder.findUnique({
-      where: { id: orderId },
-      include: { shift: { select: { status: true } } },
-    });
-    if (!order) throw new NotFoundException('Заявка не найдена');
-    this.assertOrderEditable(auth, order);
-
-    const existingPhone = await this.prisma.sheetOrderPhone.findFirst({
-      where: { id: phoneId, sheetOrderId: orderId },
-    });
-    if (!existingPhone) throw new NotFoundException('Номер не найден');
-
-    const bankUpdate =
-      body.bankId !== undefined
-        ? await this.resolveBank(body.bankId, body.bankName)
-        : body.bankName !== undefined
-          ? { bankId: existingPhone.bankId, bankName: body.bankName }
-          : null;
-
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      const order = await this.lockRecipients(tx, orderId, auth);
+      const existingPhone = order.phones.find(ph => ph.id === phoneId);
+      if (!existingPhone) throw new NotFoundException('Номер не найден');
+      const bankUpdate =
+        body.bankId !== undefined
+          ? await this.resolveBank(body.bankId, body.bankName, tx)
+          : body.bankName !== undefined
+            ? { bankId: existingPhone.bankId, bankName: body.bankName }
+            : null;
       await tx.sheetOrderPhone.update({
         where: { id: phoneId },
         data: {
           ...(body.phone !== undefined ? { phone: body.phone } : {}),
-          ...(body.fullName !== undefined ? { fullName: body.fullName } : {}),
+          fullName: body.fullName !== undefined ? body.fullName : phoneFullName(order, existingPhone),
           ...(bankUpdate ? { bankId: bankUpdate.bankId, bankName: bankUpdate.bankName } : {}),
           ...(body.requisite !== undefined ? { requisite: body.requisite } : {}),
           ...(body.comment !== undefined ? { comment: body.comment } : {}),
         },
       });
-      return this.syncPrimaryPhoneTx(tx, orderId);
+      return this.syncPrimaryPhoneTx(tx, orderId, order.phones[0]?.id === phoneId);
     });
 
     this.emitChange(orderId, updatedOrder.employeeId);
@@ -1411,21 +1504,12 @@ export class SheetOrdersService {
   }
 
   async deletePhone(auth: AuthenticatedContext, orderId: string, phoneId: string) {
-    const order = await this.prisma.sheetOrder.findUnique({
-      where: { id: orderId },
-      include: { shift: { select: { status: true } } },
-    });
-    if (!order) throw new NotFoundException('Заявка не найдена');
-    this.assertOrderEditable(auth, order);
-
-    const existingPhone = await this.prisma.sheetOrderPhone.findFirst({
-      where: { id: phoneId, sheetOrderId: orderId },
-    });
-    if (!existingPhone) throw new NotFoundException('Номер не найден');
-
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
+      const order = await this.lockRecipients(tx, orderId, auth);
+      if (!order.phones.some(ph => ph.id === phoneId)) throw new NotFoundException('Номер не найден');
+      const primary = order.phones[0]?.id === phoneId;
       await tx.sheetOrderPhone.delete({ where: { id: phoneId } });
-      return this.syncPrimaryPhoneTx(tx, orderId);
+      return this.syncPrimaryPhoneTx(tx, orderId, primary);
     });
 
     this.emitChange(orderId, updatedOrder.employeeId);
@@ -1469,7 +1553,6 @@ export class SheetOrdersService {
   }
 
   private async recalculateOrderPaymentsTx(tx: any, orderId: string, edit?: {
-    auth: AuthenticatedContext;
     patch: z.infer<typeof updateSheetOrderSchema>;
     statusChanged: boolean;
   }, financialChange = true) {
@@ -1500,7 +1583,7 @@ export class SheetOrdersService {
         if (order.payments.some((p: any) => !p.merchantId || p.coefficient == null || Number(p.usdtAmount) <= 0 || Number(p.rubAmount) <= 0)) {
           throw new BadRequestException('Проверьте суммы и площадку каждого чека.');
         }
-        checkRelease(totals.remainingRub, edit.auth.role, edit.patch.confirmation);
+        checkRelease(totals.remainingRub, edit.patch.confirmation);
       } else if (edit ? edit.patch.rate !== undefined || edit.patch.rubAmount !== undefined || edit.patch.shiftPeriod !== undefined : financialChange) {
         throw new ConflictException('Перед изменением расчёта верните заявку в «Нерелиз».');
       }
@@ -1536,19 +1619,42 @@ export class SheetOrdersService {
     if (!body.rate && m.defaultRate) rate = m.defaultRate.toString();
     const paymentUsdt = sumScaled([body.usdtAmount], 4);
     const effectiveUsdt = calculateSheetPaymentEffectiveUsdt(paymentUsdt, coefficient);
-    const bank =
-      body.bankId !== undefined
-        ? await this.resolveBank(body.bankId, body.bankName)
-        : { bankId: order.bankId, bankName: body.bankName ?? order.bankName ?? null };
 
     const updatedOrder = await this.prisma.$transaction(async (tx) => {
       if (auth.role === EmployeeRole.EMPLOYEE && order.shiftId) await this.lockReceivingShift(tx, order.shiftId, auth.employeeId);
-      if (typeof tx.$executeRawUnsafe === 'function') {
-        await tx.$executeRawUnsafe('SELECT id FROM sheet_orders WHERE id = $1::uuid FOR UPDATE', orderId);
+      const current = await this.lockRecipients(tx, orderId, auth);
+      if (body.clientRequestId) {
+        const previous = await tx.sheetPayment.findUnique({
+          where: { sheetOrderId_clientRequestId: { sheetOrderId: orderId, clientRequestId: body.clientRequestId } },
+        });
+        if (previous) {
+          if (!new Prisma.Decimal(previous.rubAmount).eq(body.rubAmount) ||
+              !new Prisma.Decimal(previous.usdtAmount).eq(paymentUsdt) ||
+              previous.merchantId !== merchantId || (body.phoneId && previous.phoneId !== body.phoneId) ||
+              previous.status !== (body.status ?? SheetPaymentStatus.PAID) ||
+              previous.platformOrderId !== (body.platformOrderId ?? null) || previous.comment !== (body.comment ?? null)) {
+            throw new ConflictException('Этот запрос уже создал другой чек. Сверьте платежи заявки.');
+          }
+          return tx.sheetOrder.findUniqueOrThrow({ where: { id: orderId }, include: ORDER_INCLUDE });
+        }
       }
+      if (!body.phoneId && current.phones.length > 1) {
+        throw new BadRequestException('Выберите реквизит для чека');
+      }
+      const phone = body.phoneId ? current.phones.find(ph => ph.id === body.phoneId) : current.phones[0];
+      if (body.phoneId && !phone) throw new BadRequestException('Реквизит не найден в этой заявке. Выберите его заново.');
+      const bank = phone
+        ? { bankId: phone.bankId, bankName: phone.bankName ?? phone.bank?.name ?? null }
+        : body.bankId !== undefined
+          ? await this.resolveBank(body.bankId, body.bankName, tx)
+          : { bankId: current.bankId, bankName: body.bankName ?? current.bankName ?? null };
       const createdPay = await tx.sheetPayment.create({
         data: {
           sheetOrderId: orderId,
+          clientRequestId: body.clientRequestId ?? null,
+          phoneId: phone?.id ?? null,
+          recipientPhone: phone ? phone.phone : current.phone ?? null,
+          recipientFullName: phone ? phoneFullName(current, phone) : current.fullName ?? null,
           rubAmount: body.rubAmount,
           rate,
           usdtAmount: paymentUsdt,
@@ -1561,7 +1667,7 @@ export class SheetOrdersService {
           merchantName,
           bankId: bank.bankId,
           bankName: bank.bankName,
-          requisite: body.requisite ?? order.phone ?? null,
+          requisite: phone ? phone.requisite || phone.phone : body.requisite ?? current.phone ?? null,
           platformOrderId: body.platformOrderId ?? null,
           comment: body.comment ?? null,
         },
@@ -1913,6 +2019,8 @@ export class SheetOrdersService {
     if (body.targetEmployeeId) {
       const target = await this.prisma.employee.findUnique({ where: { id: body.targetEmployeeId } });
       if (!target || !target.isActive) throw new BadRequestException('Указанный сотрудник-получатель не найден');
+      if (target.role === EmployeeRole.ADMIN || target.role === EmployeeRole.TECH_ADMIN)
+        throw new BadRequestException('Администратору нельзя назначить передачку');
     }
 
     const handoverStatus = await this.prisma.orderStatusConfig.findFirst({
@@ -1982,6 +2090,8 @@ export class SheetOrdersService {
     }
     const target = await this.prisma.employee.findUnique({ where: { id: body.targetEmployeeId } });
     if (!target || !target.isActive) throw new BadRequestException('Указанный сотрудник-получатель не найден');
+    if (target.role === EmployeeRole.ADMIN || target.role === EmployeeRole.TECH_ADMIN)
+      throw new BadRequestException('Администратору нельзя назначить передачку');
 
     const handoverStatus = await this.prisma.orderStatusConfig.findFirst({
       where: { workflowName: { contains: 'передача', mode: 'insensitive' }, isActive: true },
@@ -2041,6 +2151,8 @@ export class SheetOrdersService {
   }
 
   async claimHandover(auth: AuthenticatedContext, orderId: string) {
+    if (auth.role === EmployeeRole.ADMIN || auth.role === EmployeeRole.TECH_ADMIN)
+      throw new ForbiddenException('Администратор может только назначить получателя передачи');
     const activeShift = await this.prisma.shift.findFirst({
       where: {
         employeeId: auth.employeeId,
@@ -2399,6 +2511,7 @@ export class SheetOrdersController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('onlyLost') onlyLost?: string,
+    @Query('quick') quick?: string,
     @Query('shiftPeriod') shiftPeriod?: string,
     @Query('dailyDate') dailyDate?: string,
     @Query('excludeSelf') excludeSelf?: string,
@@ -2416,6 +2529,7 @@ export class SheetOrdersController {
       page,
       pageSize,
       onlyLost,
+      quick,
       shiftPeriod,
       dailyDate,
       excludeSelf,

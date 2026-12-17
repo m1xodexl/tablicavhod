@@ -35,6 +35,13 @@ function setup() {
 }
 
 describe('Прибыль при передаче остатка', () => {
+  it.each(['ADMIN', 'TECH_ADMIN'])('не разрешает %s забрать или получить передачку', async role => {
+    const { service, source, db } = setup();
+    const admin = { employeeId: 'admin', role } as any;
+    await expect(service.claimHandover(admin, source.id)).rejects.toThrow('только назначить');
+    db.employee.findUnique = async () => ({ isActive: true, role });
+    await expect(service.assignHandover(admin, source.id, { targetEmployeeId: 'admin' })).rejects.toThrow('нельзя назначить');
+  });
   it('не передаёт нулевой и отрицательный остаток', async () => {
     const { source, service } = setup();
     for (const amount of ['50000', '52000']) {

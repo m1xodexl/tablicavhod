@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SheetOrdersService } from '../sheet-orders/sheet-orders.module';
+import { SheetOrdersService, orderQuickCounts } from '../sheet-orders/sheet-orders.module';
 
 describe('Постраничная загрузка заявок', () => {
+  it('считает строки во всей выборке, две потеряшки одной заявки дают одну строку', () => {
+    expect(orderQuickCounts([
+      { statusName: 'Нерелиз', handoverState: 'CLAIMED', payments: [] },
+      { statusName: 'Нерелиз', handoverState: 'OPEN', payments: [] },
+      { statusName: 'Передача заявки', handoverState: 'TRANSFERRED', payments: [] },
+      { statusName: 'Готово', statusWorkflowName: 'Релиз', payments: [{ status: 'LOST' }, { status: 'LOST' }] },
+    ])).toEqual({ all: 4, working: 1, handover: 2, released: 1, lost: 1 });
+  });
   it('отделяет заявки тимлида от заявок команды, сохраняя фильтрацию сотрудника', async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const prisma = {

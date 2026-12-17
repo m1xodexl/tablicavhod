@@ -156,6 +156,10 @@ export interface SheetOrderPhoneDto {
 export interface SheetPaymentDto {
   id: string;
   sheetOrderId: string;
+  clientRequestId?: string | null;
+  phoneId?: string | null;
+  recipientPhone?: string | null;
+  recipientFullName?: string | null;
   rubAmount: string;
   rate: string;
   usdtAmount: string;
@@ -297,6 +301,9 @@ export interface LostPaymentItemDto {
   lostAt?: string;
   id: string;
   sheetOrderId: string;
+  phoneId?: string | null;
+  recipientPhone?: string | null;
+  recipientFullName?: string | null;
   orderNumber: number;
   dailyNumber: number;
   externalId: string | null;
@@ -337,6 +344,8 @@ export interface LostPaymentsResponseDto {
 }
 
 export interface AdminShiftReportDetailDto {
+  timedOrders?: number;
+  averageSeconds?: number | null;
   shift: ShiftSummaryDto;
   summary: SheetShiftSummaryDto;
   orders: SheetOrderDto[];

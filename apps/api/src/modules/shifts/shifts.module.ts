@@ -25,6 +25,7 @@ import {
 } from '@processing/shared';
 import { z } from 'zod';
 import { Subject } from 'rxjs';
+import { averageTime, orderTimes } from '../sheet-orders/order-timing';
 import {
   AuthenticatedContext,
   CurrentEmployee,
@@ -552,6 +553,7 @@ export class ShiftsService {
     const summary = aggregateVhodAnalytics(orders, merchantGroupMap);
     return {
       shift: shiftSummary as any,
+      ...averageTime(orderRows, await orderTimes(db, orderRows)),
       summary,
       orders,
       lostClosures: closureRows.map((c) => ({ ...c, rubAmount: c.rubAmount.toString(), usdtAmount: c.usdtAmount.toString(), closedAt: c.closedAt.toISOString() })),

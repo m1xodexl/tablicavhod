@@ -1,14 +1,15 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EmployeeRole, formatRub, sumScaled } from '@processing/shared';
+import { EmployeeRole, formatRub, sumScaled, type ShiftDto } from '@processing/shared';
 import { api, serverNow } from '../shared/api/client';
-import { movementClipboard } from '../shared/lib/workTools';
+import { averageTimeLabel, movementClipboard } from '../shared/lib/workTools';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
 import { Button, Input, cn } from '../shared/ui/primitives';
 import { Copy, Pencil, RotateCcw, Trash2 } from '../shared/ui/icons';
 
 type Movement = {
   id: string;
+  day: string;
   amount: string;
   employeeId: string;
   employeeName: string;
@@ -33,15 +34,18 @@ type Summary = {
   checks: number;
   spread: string | null;
 };
-type Person = Summary & { id: string; name: string };
+type Timing = { id: string; name: string; averageSeconds?: number | null; timedOrders?: number };
+type Person = Summary & Timing;
 type Report = Summary & {
   savedAt: string | null;
   movements: string;
   closed: number;
   periods: (Summary & { period: string })[];
   employees: Person[];
+  employeeTimes?: Timing[];
 };
-const periods: Record<string, string> = { NIGHT: 'Ночь', MORNING: 'Утро', EVENING: 'Вечер' };
+const periods: Record<string, string> = { MORNING: 'Утро', EVENING: 'Вечер', NIGHT: 'Ночь' };
+const dayLabel = (day: string) => day.split('-').reverse().join('.');
 const today = () => new Date(serverNow() + 10800000).toISOString().slice(0, 10);
 function useDay() {
   const [selected, setDay] = useState('');
@@ -121,23 +125,30 @@ function Tabs({
   );
 }
 
-export function MovementsPage() {
-  const { day, current, date } = useDay();
-  const [period, setPeriod] = useState('');
+export function MovementsPage({ shift }: { shift: ShiftDto | null }) {
+  const { day: selectedDay, date } = useDay();
+  const [period, setPeriod] = useState('MORNING');
   const [amount, setAmount] = useState('');
   const [comment, setComment] = useState('');
   const [edit, setEdit] = useState('');
-  const [manual, setManual] = useState('');
+  const [manual, setManual] = useState<ReturnType<typeof movementClipboard> | null>(null);
   const client = useQueryClient();
   const role = useWorkspaceStore((s) => s.employeeRole);
   const employeeId = useWorkspaceStore((s) => s.employeeId);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
+  const employee = role === EmployeeRole.EMPLOYEE;
+  const day =
+    employee && shift
+      ? new Date(Date.parse(shift.startedAt) + 10800000).toISOString().slice(0, 10)
+      : selectedDay;
   const query = useQuery({
-    queryKey: ['movements', day],
+    queryKey: ['movements', employeeId, shift?.id, day],
     queryFn: () => api.get<Movement[]>('/work/movements?day=' + day),
+    enabled: !employee || Boolean(shift),
     refetchInterval: 15000,
   });
-  const rows = (query.data ?? []).filter((m) => !period || m.period === period);
+  const selectedPeriod = employee ? shift?.shiftPeriod : period;
+  const rows = (query.data ?? []).filter((m) => employee || m.period === period);
   const total = sumScaled(
     rows.map((x) => x.amount),
     4,
@@ -148,7 +159,7 @@ export function MovementsPage() {
     setEdit('');
   };
   useEffect(() => {
-    setManual('');
+    setManual(null);
     reset();
   }, [day]);
   const save = useMutation({
@@ -157,15 +168,16 @@ export function MovementsPage() {
       const data = { amount: amount.trim().replace(/\s/g, ''), comment };
       return edit
         ? api.patch('/work/movements/' + edit, data)
-        : api.post<Movement>('/work/movements', data);
+        : api.post<Movement>('/work/movements', {
+            ...data,
+            ...(employee ? { shiftId: shift?.id } : { day, period }),
+          });
     },
-    onSuccess: async (result, remove) => {
+    onSuccess: async (_, remove) => {
       if (!remove) {
-        if (!edit && period && (result as Movement).period !== period)
-          setPeriod((result as Movement).period);
         reset();
       } else if (remove === edit) reset();
-      setManual('');
+      setManual(null);
       await Promise.all(
         ['movements', 'work-daily'].map((key) => client.invalidateQueries({ queryKey: [key] })),
       );
@@ -173,83 +185,96 @@ export function MovementsPage() {
     },
     onError: (e) => pushToast({ variant: 'danger', title: e.message }),
   });
+  if (!selectedPeriod)
+    return (
+      <Page>
+        <Notice>Начните смену, чтобы видеть свои движения.</Notice>
+      </Page>
+    );
   const copy = async () => {
-    const text = movementClipboard(rows);
+    const data = movementClipboard(rows);
     try {
-      await navigator.clipboard.writeText(text);
-      setManual('');
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([data.html], { type: 'text/html' }),
+          'text/plain': new Blob([data.text], { type: 'text/plain' }),
+        }),
+      ]);
+      setManual(null);
       pushToast({
         variant: 'success',
         title: 'Скопировано строк — ' + rows.length,
-        description: 'Вставьте в первую ячейку движения через Ctrl+V',
+        description: 'Выберите первую свободную ячейку «Движение» и нажмите Ctrl+V',
       });
     } catch {
-      setManual(text);
+      setManual(data);
     }
   };
   return (
     <Page>
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <div className="text-xs text-text-secondary">Итого за выбранный период</div>
+          <div className="text-xs text-text-secondary">
+            {employee ? 'Моя смена' : 'Итого'} · {dayLabel(day)} · {periods[selectedPeriod]}
+          </div>
           <strong className="text-2xl">{number(total)} USDT</strong>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
-          {date}
+          {!employee && date}
           <Button onClick={copy} disabled={!rows.length || query.isError || save.isPending}>
             <Copy className="w-3.5 h-3.5" />
             Скопировать движения
           </Button>
         </div>
       </div>
-      {day === current && (
-        <form
-          className="flex flex-wrap items-end gap-3 rounded-xl bg-surface border border-border p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!save.isPending) save.mutate('');
-          }}
-        >
-          <label className="space-y-1 w-full sm:w-44">
-            <span>Сумма, USDT</span>
-            <Input
-              required
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace('−', '-'))}
-              placeholder="Например, −25,50"
-            />
-          </label>
-          <label className="space-y-1 w-full sm:flex-1 sm:min-w-[160px]">
-            <span>Комментарий</span>
-            <Input
-              maxLength={500}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder="Назначение перевода"
-            />
-          </label>
-          <Button type="submit" variant="primary" disabled={!amount.trim() || save.isPending}>
-            {edit ? 'Сохранить' : 'Добавить движение'}
-          </Button>
-          {edit && (
-            <Button type="button" onClick={reset}>
-              Отмена
-            </Button>
-          )}
-        </form>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {!employee && (
         <Tabs
-          items={{ '': 'Все', ...periods }}
+          items={periods}
           value={period}
           onChange={(v) => {
             setPeriod(v);
-            setManual('');
+            setManual(null);
             reset();
           }}
         />
+      )}
+      <form
+        className="flex flex-wrap items-end gap-3 rounded-xl bg-surface border border-border p-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!save.isPending) save.mutate('');
+        }}
+      >
+        <label className="space-y-1 w-full sm:w-44">
+          <span>Сумма, USDT</span>
+          <Input
+            required
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace('−', '-'))}
+            placeholder="Например, −25,50"
+          />
+        </label>
+        <label className="space-y-1 w-full sm:flex-1 sm:min-w-[160px]">
+          <span>Комментарий</span>
+          <Input
+            maxLength={500}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Назначение перевода"
+          />
+        </label>
+        <Button type="submit" variant="primary" disabled={!amount.trim() || save.isPending}>
+          {edit ? 'Сохранить' : 'Добавить движение'}
+        </Button>
+        {edit && (
+          <Button type="button" onClick={reset}>
+            Отмена
+          </Button>
+        )}
+      </form>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-text-muted">
-          Время по МСК. Вставка без заголовков в три столбца
+          Время по МСК. Для вставки нажмите Ctrl+V в первой свободной ячейке «Движение»
         </span>
       </div>
       {manual && (
@@ -260,7 +285,14 @@ export function MovementsPage() {
             autoFocus
             readOnly
             onFocus={(e) => e.target.select()}
-            value={manual}
+            onCopy={(e) => {
+              const { selectionStart, selectionEnd } = e.currentTarget;
+              if (selectionStart !== 0 || selectionEnd !== manual.text.length) return;
+              e.clipboardData.setData('text/html', manual.html);
+              e.clipboardData.setData('text/plain', manual.text);
+              e.preventDefault();
+            }}
+            value={manual.text}
           />
         </label>
       )}
@@ -272,17 +304,17 @@ export function MovementsPage() {
         <Notice>За этот период движений нет.</Notice>
       ) : (
         <div className="rounded-xl border border-border bg-surface divide-y divide-border">
-          <div className="hidden md:grid grid-cols-[150px_1fr_2fr_110px_88px] gap-3 text-xs text-text-muted px-4 py-3">
+          <div className="hidden md:grid grid-cols-[150px_1fr_2fr_174px_88px] gap-3 text-xs text-text-muted px-4 py-3">
             <span>Движение, USDT</span>
             <span>Сотрудник</span>
             <span>Комментарий</span>
-            <span>Время</span>
+            <span>Дата и время</span>
             <span />
           </div>
           {rows.map((x) => (
             <div
               key={x.id}
-              className="grid grid-cols-2 md:grid-cols-[150px_1fr_2fr_110px_88px] gap-2 md:gap-3 px-4 py-3 items-center"
+              className="grid grid-cols-2 md:grid-cols-[150px_1fr_2fr_174px_88px] gap-2 md:gap-3 px-4 py-3 items-center"
             >
               <strong className={Number(x.amount) < 0 ? 'text-danger' : 'text-success'}>
                 {Number(x.amount) > 0 ? '+' : ''}
@@ -293,39 +325,43 @@ export function MovementsPage() {
                 {x.comment || '—'}
               </span>
               <span className="text-xs text-text-muted">
-                {displayTime(x.createdAt)} · {periods[x.period]}
+                <span className="block">
+                  {dayLabel(x.day)} · {periods[x.period]}
+                </span>
+                <span title="Время внесения по Москве">
+                  Внесено {displayTime(x.createdAt, true)}
+                </span>
               </span>
               <div className="flex justify-end">
-                {day === current &&
-                  (x.employeeId === employeeId || role !== EmployeeRole.EMPLOYEE) && (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label="Изменить движение"
-                        onClick={(e) => {
-                          setEdit(x.id);
-                          setAmount(x.amount.replace('.', ','));
-                          setComment(x.comment);
-                          e.currentTarget.closest('main')?.scrollTo({ top: 0 });
-                        }}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label="Удалить движение"
-                        disabled={save.isPending}
-                        onClick={() => {
-                          if (window.confirm('Удалить движение на ' + number(x.amount) + ' USDT?'))
-                            save.mutate(x.id);
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </>
-                  )}
+                {(x.employeeId === employeeId || !employee) && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Изменить движение"
+                      onClick={(e) => {
+                        setEdit(x.id);
+                        setAmount(x.amount.replace('.', ','));
+                        setComment(x.comment);
+                        e.currentTarget.closest('main')?.scrollTo({ top: 0 });
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Удалить движение"
+                      disabled={save.isPending}
+                      onClick={() => {
+                        if (window.confirm('Удалить движение на ' + number(x.amount) + ' USDT?'))
+                          save.mutate(x.id);
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -396,7 +432,7 @@ export function TrashPage() {
   );
 }
 
-function SummaryRows({ rows, title }: { rows: Person[]; title: string }) {
+function SummaryRows({ rows, title, showTime = false }: { rows: Person[]; title: string; showTime?: boolean }) {
   const columns = [
     'Оборот, ₽',
     'Оборот, USDT',
@@ -420,7 +456,12 @@ function SummaryRows({ rows, title }: { rows: Person[]; title: string }) {
       </div>
       {rows.map((x) => (
         <div key={x.id} className={grid}>
-          <strong className="col-span-2 lg:col-span-1 break-words">{x.name}</strong>
+          <div className="col-span-2 lg:col-span-1 break-words">
+            <strong>{x.name}</strong>
+            {showTime && <div className="mt-1 text-xs text-text-secondary">
+              Ср. время {averageTimeLabel(x.averageSeconds)}{!!x.timedOrders && ' · ' + x.timedOrders + ' шт.'}
+            </div>}
+          </div>
           {[
             number(x.paid),
             number(x.turnover),
@@ -453,7 +494,7 @@ export function DailyPage() {
   const query = useQuery({
     queryKey: ['work-daily', day, role, current],
     queryFn: () => api.get<Report>('/work/daily?day=' + day),
-    refetchInterval: (q) => q.state.data?.savedAt ? false : 30000,
+    refetchInterval: 30000,
   });
   const comparison = useQuery({
     queryKey: ['work-performance', day, days],
@@ -507,6 +548,24 @@ export function DailyPage() {
             Заявки отнесены к дате создания по МСК. В оборот входят оплаты. Движения учитываются
             отдельно.
           </p>
+          <p className="text-xs text-text-secondary">
+            Среднее время считается от создания или получения заявки до релиза или передачи.
+            Ожидание в очереди и заявки без точных отметок времени исключены.
+          </p>
+          {!admin && (
+            <section className="space-y-2">
+              <h3 className="font-bold text-sm">Среднее время по сотрудникам</h3>
+              <div className="rounded-xl border border-border bg-surface divide-y divide-border">
+                {data.employeeTimes?.map((row) => (
+                  <div className="flex items-center justify-between gap-3 px-4 py-3" key={row.id}>
+                    <strong>{row.name}</strong>
+                    <span>{averageTimeLabel(row.averageSeconds)}{!!row.timedOrders && ' · ' + row.timedOrders + ' шт.'}</span>
+                  </div>
+                ))}
+                {!data.employeeTimes?.length && <Notice>За этот день нет данных о времени.</Notice>}
+              </div>
+            </section>
+          )}
           {admin && (
             <>
               <div className="flex items-center justify-between flex-wrap gap-2 pt-2">
@@ -530,6 +589,7 @@ export function DailyPage() {
               ) : (
                 <SummaryRows
                   title="Сотрудник"
+                  showTime
                   rows={days === '1' ? data.employees : comparison.data!}
                 />
               )}

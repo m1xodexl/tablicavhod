@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { reportRecipients } from './clipboard';
 import {
   type AdminShiftReportDetailDto,
   SHEET_SHIFT_PERIOD_LABELS,
@@ -155,10 +156,7 @@ export function exportSheetReportXlsx(
       continue;
     }
 
-    const phonesDisplay =
-      o.phones.length > 0
-        ? o.phones.map((p) => p.phone).join(', ')
-        : (o.phone ?? '');
+    const { phones, names } = reportRecipients(o);
 
     const row: Array<string | number> = [
       leftVal,
@@ -168,8 +166,8 @@ export function exportSheetReportXlsx(
       o.accountName ?? '',
       o.telegram ?? '',
       o.telegramId ?? '',
-      phonesDisplay,
-      o.fullName ?? '',
+      phones,
+      names,
       o.bankName ?? '',
       Number(o.rate),
       Number(o.rubAmount),

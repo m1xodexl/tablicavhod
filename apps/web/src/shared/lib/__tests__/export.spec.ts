@@ -100,6 +100,22 @@ describe('Web formatting and export security', () => {
     ];
     const tsv = formatSheetOrdersForClipboard(orders);
     const original = orders[0]!;
+    const phone = {
+      id: 'r1', sheetOrderId: original.id, phone: '+7 (900) 111-22-33', fullName: 'Иванов Иван',
+      bankId: null, bankName: 'Т-Банк', requisite: null, comment: null, sortOrder: 0,
+      createdAt: original.createdAt,
+    };
+    const second = { ...phone, id: 'r2', phone: '+7 900 444-55-66', fullName: 'Петров Пётр', sortOrder: 1 };
+    const cells = (phones: typeof original.phones) =>
+      formatSheetOrdersForClipboard([{ ...original, phones }]).split('\t');
+    const multiple = cells([phone, second]);
+    expect(multiple.slice(5, 8)).toEqual([
+      '79001112233 - 79004445566', 'Иванов Иван - Петров Пётр', 'Т-Банк',
+    ]);
+    expect(multiple.slice(8)).toEqual(tsv.split('\t').slice(8));
+    expect(cells([{ ...phone, fullName: null }, second])[6]).toBe('не указано - Петров Пётр');
+    expect(cells([phone, { ...second, fullName: null }])[6]).toBe('Иванов Иван - не указано');
+    expect(cells([{ ...phone, phone: original.phone!, fullName: null }])[6]).toBe('Иванов Иван');
     const [sent, received] = formatSheetOrdersForClipboard([
       { ...original, statusName: 'Релиз', handoverState: 'TRANSFERRED' },
       { ...original, statusName: 'Релиз', handoverState: 'CLAIMED' },
@@ -114,7 +130,7 @@ describe('Web formatting and export security', () => {
       'Bybit Arzy',
       '@client',
       '12345',
-      '+79001112233',
+      '79001112233',
       'Иванов Иван',
       'Т-Банк',
       '90',

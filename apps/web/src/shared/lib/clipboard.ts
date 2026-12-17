@@ -1,4 +1,17 @@
 import type { SheetOrderDto } from '@processing/shared';
+import { newReceiptRecipient } from './receiptInput';
+
+export function reportRecipients(order: SheetOrderDto) {
+  const recipients = order.phones.length ? order.phones : [order];
+  const phones = recipients.map((r) => (r.phone ?? '').replace(/\D/g, ''));
+  const names = order.phones.length
+    ? order.phones.map((r) => newReceiptRecipient(order, r.id).fullName?.trim())
+    : [order.fullName?.trim()];
+  // Сохраняем позиции, чтобы ФИО второго получателя не попало к первому номеру.
+  const join = (values: (string | undefined)[]) =>
+    values.some(Boolean) ? values.map((v) => v || 'не указано').join(' - ') : '';
+  return { phones: join(phones), names: join(names) };
+}
 
 /**
  * Преобразует 0-based индекс столбца (0 = A, 18 = S, 25 = Z, ...) в букву столбца Excel/Google Sheets.
@@ -50,13 +63,7 @@ export function formatSheetOrdersForClipboard(orders: SheetOrderDto[]): string {
 
   return orders
     .map((o) => {
-      const phonesStr =
-        o.phones.length > 0
-          ? o.phones
-              .map((p) => p.phone)
-              .filter(Boolean)
-              .join(' - ')
-          : (o.phone ?? '');
+      const { phones, names } = reportRecipients(o);
 
       // Excel formulas use the original status names in column Q.
       const workflowName = o.statusWorkflowName ?? o.statusName ?? '';
@@ -71,8 +78,8 @@ export function formatSheetOrdersForClipboard(orders: SheetOrderDto[]): string {
         o.accountName ?? '',
         o.telegram ?? '',
         o.telegramId ?? '',
-        phonesStr,
-        o.fullName ?? '',
+        phones,
+        names.replace(/^[=+@-]/, "'$&"),
         o.bankName ?? '',
         Number(o.rate) > 0 ? fmtNum(o.rate) : '',
         fmtNum(o.rubAmount),

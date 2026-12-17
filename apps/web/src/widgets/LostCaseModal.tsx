@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, X } from '../shared/ui/icons';
 import { formatRub, formatUsdt } from '@processing/shared';
@@ -41,19 +42,32 @@ export function LostCaseModal({
     }
   }, [open, preview]);
 
+  useEffect(() => {
+    if (!open) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!isPending) onClose();
+      }
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [open, isPending, onClose]);
+
   if (!open || !preview) return null;
 
   const tgText = [preview.telegram, preview.telegramId ? `ID: ${preview.telegramId}` : null]
     .filter(Boolean)
     .join(' · ');
 
-  return (
+  return createPortal(
     <div
       className="scrim fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[460px] dialog-panel rounded-lg border border-border bg-surface shadow-2xl"
+        role="dialog" aria-modal="true" aria-label="Перевести в потеряшки"
+        className="w-full max-w-[460px] max-h-full overflow-y-auto break-words dialog-panel rounded-lg border border-border bg-surface shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
@@ -166,6 +180,6 @@ export function LostCaseModal({
           </Button>
         </div>
       </div>
-    </div>
+    </div>, document.body,
   );
 }

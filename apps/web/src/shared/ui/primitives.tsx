@@ -60,16 +60,28 @@ export const Input = React.forwardRef<
 ));
 Input.displayName = 'Input';
 
-export function CopyButton({ value, label, title }: { value: string; label?: string; title?: string }) {
+export function CopyButton({ value, label, title, quiet }: { value: string; label?: string; title?: string; quiet?: boolean }) {
   const [copied, setCopied] = useState(false);
   const pushToast = useWorkspaceStore((s) => s.pushToast);
+  const reset = React.useRef<number>();
+  React.useEffect(() => () => window.clearTimeout(reset.current), []);
 
-  const handleCopy = (e: React.MouseEvent) => {
+  const handleCopy = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    void navigator.clipboard.writeText(value);
-    setCopied(true);
-    pushToast({ title: 'Скопировано', description: value, variant: 'default' });
-    setTimeout(() => setCopied(false), 1400);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      if (!quiet) pushToast({ title: 'Скопировано', description: value, variant: 'default' });
+      window.clearTimeout(reset.current);
+      reset.current = window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+      pushToast({
+        title: 'Не удалось скопировать',
+        description: 'Проверьте доступ браузера к буферу обмена.',
+        variant: 'danger',
+      });
+    }
   };
 
   return (
@@ -77,7 +89,7 @@ export function CopyButton({ value, label, title }: { value: string; label?: str
       type="button"
       onClick={handleCopy}
       title={title ?? `Скопировать: ${value}`}
-      aria-label={`Скопировать ${value}`}
+      aria-label={copied ? 'Скопировано' : title ?? label ?? `Скопировать ${value}`}
       className="inline-flex items-center gap-1 rounded-sm px-1 py-0.5 text-text-muted hover:bg-hover hover:text-text-primary transition-colors"
     >
       {label && <span className="text-[12px] text-text-secondary">{label}</span>}

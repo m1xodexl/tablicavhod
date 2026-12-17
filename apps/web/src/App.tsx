@@ -106,7 +106,7 @@ function WorkspaceShell() {
 
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   useEffect(() => {
-    if (!currentShift) {
+    if (isAdmin || !currentShift) {
       setElapsedSeconds(0);
       return;
     }
@@ -118,7 +118,7 @@ function WorkspaceShell() {
     update();
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
-  }, [currentShift]);
+  }, [currentShift, isAdmin]);
 
   // Синхронизация изменений заявок и потеряшек в реальном времени через заголовок x-session-token (без токена в URL)
   useEffect(() => {
@@ -242,7 +242,7 @@ function WorkspaceShell() {
             path="/"
             element={isEmployee ? <SheetWorkspacePage key={shift?.id ?? 'idle'} shift={shift} /> : <OverviewPage />}
           />
-          <Route path="/movements" element={<MovementsPage />} />
+          <Route path="/movements" element={<MovementsPage key={shift?.id ?? 'idle'} shift={shift} />} />
           <Route path="/trash" element={<TrashPage />} />
           {!isEmployee && <Route path="/daily" element={<DailyPage />} />}
           <Route path="/lost-payments"  element={<LostPaymentsPage />} />

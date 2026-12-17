@@ -1,6 +1,54 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkToolsController } from '../sheet-orders/work-tools.controller';
 
+describe('Движения по сменам', () => {
+  const employee = { employeeId: 'owner', employeeName: 'Иван', role: 'EMPLOYEE', sessionId: 's' } as const;
+  const shift = { id: 's1', startedAt: new Date('2026-12-10T20:55:00Z'), period: 'NIGHT' };
+  const body = { amount: '-20.15', comment: 'Перевод' };
+
+  it('после полуночи берёт дату начала и период открытой смены, игнорируя выбор сотрудника', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T00:30:00+03:00'));
+    try {
+      const tx = { $queryRaw: vi.fn().mockResolvedValue([shift]), workMovement: { create: vi.fn() } };
+      const c = new WorkToolsController({ $transaction: (fn: any) => fn(tx) } as any);
+      await c.add(employee, { ...body, day: '2026-12-11', period: 'MORNING' });
+      expect(tx.workMovement.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+        employeeId: 'owner', shiftId: 's1', period: 'NIGHT', day: '2026-12-10',
+      }) });
+      await expect(c.add(employee, { ...body, shiftId: 'old' })).rejects.toThrow('открытая смена');
+      tx.$queryRaw.mockResolvedValue([]);
+      await expect(c.add(employee, body)).rejects.toThrow('открытая смена');
+      expect(tx.workMovement.create).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('ограничивает чтение, исправление и удаление сотрудника его активной сменой', async () => {
+    const workMovement = {
+      findMany: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    };
+    const c = new WorkToolsController({ workMovement } as any);
+    await c.movements(employee, '2025-01-01');
+    await expect(c.edit(employee, 'x', body)).rejects.toThrow('недоступно');
+    await expect(c.remove(employee, 'x')).rejects.toThrow('недоступно');
+    for (const method of [workMovement.findMany, workMovement.updateMany, workMovement.deleteMany]) {
+      expect(method.mock.calls[0]![0].where).toMatchObject({
+        employeeId: 'owner', shift: { employeeId: 'owner', status: { in: ['WORKING', 'ON_BREAK'] } },
+      });
+    }
+  });
+
+  it.each(['ADMIN', 'TECH_ADMIN', 'TEAM_LEAD'] as const)('даёт %s выбрать прошедший день без смены', async role => {
+    const workMovement = { create: vi.fn() };
+    const c = new WorkToolsController({ workMovement } as any);
+    const auth = { ...employee, role };
+    await c.add(auth, { ...body, day: '2025-01-01', period: 'EVENING' });
+    expect(workMovement.create.mock.calls[0]![0].data).toMatchObject({ day: '2025-01-01', period: 'EVENING' });
+    await expect(c.add(auth, { ...body, day: '2099-01-01', period: 'EVENING' })).rejects.toThrow('сегодняшней');
+  });
+});
+
 describe('Суточный отчёт по Москве', () => {
   afterEach(() => {
     vi.useRealTimers();

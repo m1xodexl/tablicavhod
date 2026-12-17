@@ -175,7 +175,8 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
               </span>
             </h2>
             <p className="text-[11px] text-text-muted">
-              Вы получите новую заявку на остаток с нулевой прибылью. Чеки и прибыль за оплаченную часть останутся у отправителя.
+              {isAdmin ? 'Назначьте получателя. Заявку на остаток заберёт сотрудник в своей смене.' :
+                'Вы получите новую заявку на остаток с нулевой прибылью. Чеки и прибыль за оплаченную часть останутся у отправителя.'}
             </p>
           </div>
         </div>
@@ -459,7 +460,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
               const isClaimed = o.handoverState === 'CLAIMED';
               const alreadyHandled = o.employeeId === employeeId || o.alreadyHandled;
               const canClaim =
-                !isClaimed && !alreadyHandled &&
+                !isAdmin && !isClaimed && !alreadyHandled &&
                 (isOpen ||
                   isManager ||
                   (isAssigned && o.handoverTargetEmployeeId === employeeId));
@@ -555,7 +556,7 @@ export function HandoversPage({ shift }: { shift: ShiftDto | null }) {
                           className="h-8 rounded-sm border border-border bg-surface px-2 text-[12px] text-text-primary"
                         >
                           <option value="">— Назначить сотруднику —</option>
-                          {employees.filter(emp => emp.id !== o.employeeId && !o.previousEmployeeIds?.includes(emp.id)).map((emp) => (
+                          {employees.filter(emp => emp.role !== EmployeeRole.ADMIN && emp.role !== EmployeeRole.TECH_ADMIN && emp.id !== o.employeeId && !o.previousEmployeeIds?.includes(emp.id)).map((emp) => (
                             <option key={emp.id} value={emp.id}>
                               {emp.displayName}
                             </option>

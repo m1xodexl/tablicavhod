@@ -66,11 +66,14 @@ export function EmployeeSelectPage() {
         auth.employee.displayName,
         auth.employee.role,
       );
-      if (startShift && !auth.employee.activeShiftId) {
+      if ((startShift || auth.employee.role === EmployeeRole.EMPLOYEE) && !auth.employee.activeShiftId) {
         try {
+          if (!period) throw new Error('Смена уже завершена. Выберите период новой смены.');
           await api.post('/shifts/start', { shiftPeriod: period });
         } catch (error) {
-          pushToast({ title: 'Не удалось начать смену', description: (error as Error).message, variant: 'danger' });
+          setSession(null, null, null);
+          void refetch();
+          throw error;
         }
       }
       return auth.employee;
@@ -243,7 +246,7 @@ export function EmployeeSelectPage() {
 
             {selectedEmployee && canSignIn && (
               <div className="login-actions">
-                {(isAdmin || selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT) && <Button
+                {(isAdmin || (selectedEmployee.role === EmployeeRole.TEAM_LEAD && selectedEmployee.shiftStatus === ShiftStatus.NOT_IN_SHIFT)) && <Button
                   variant={isAdmin ? 'primary' : 'secondary'}
                   disabled={enterMutation.isPending || !password}
                   onClick={() =>

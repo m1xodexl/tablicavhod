@@ -79,6 +79,7 @@ model Shift {
   sheetOrders    SheetOrder[]
   auditLogs      AuditLog[]
   reportSnapshot ShiftReportSnapshot?
+  movements      WorkMovement[]
 
   @@index([employeeId, status])
   @@index([startedAt(sort: Desc)])
@@ -336,6 +337,11 @@ model SheetPayment {
   lostAt DateTime? @map("lost_at") @db.Timestamptz(6)
   id              String             @id @default(uuid()) @db.Uuid
   sheetOrderId    String             @map("sheet_order_id") @db.Uuid
+  // A snapshot survives edits and deletion of the original requisite.
+  phoneId           String?          @map("phone_id") @db.Uuid
+  recipientPhone    String?          @map("recipient_phone")
+  recipientFullName String?          @map("recipient_full_name")
+  clientRequestId   String?          @map("client_request_id") @db.Uuid
   rubAmount       Decimal            @map("rub_amount") @db.Decimal(18, 2)
   rate            Decimal            @db.Decimal(18, 4)
   usdtAmount      Decimal            @map("usdt_amount") @db.Decimal(18, 4)
@@ -357,6 +363,7 @@ model SheetPayment {
   bank       OrderBankConfig?     @relation(fields: [bankId], references: [id], onDelete: Restrict)
 
   @@index([sheetOrderId, createdAt])
+  @@unique([sheetOrderId, clientRequestId])
   @@index([status, sheetOrderId])
   @@map("sheet_payments")
 }
@@ -381,6 +388,9 @@ model LostPaymentClosure {
 
 model WorkMovement {
   id String @id @default(uuid()) @db.Uuid
+  shiftId String? @map("shift_id") @db.Uuid
+  shift Shift? @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  day String
   employeeId String @map("employee_id") @db.Uuid
   employeeName String @map("employee_name")
   amount Decimal @db.Decimal(18,4)
@@ -388,6 +398,8 @@ model WorkMovement {
   period SheetShiftPeriod
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   @@index([createdAt])
+  @@index([day, period])
+  @@index([shiftId])
   @@map("work_movements")
 }
 

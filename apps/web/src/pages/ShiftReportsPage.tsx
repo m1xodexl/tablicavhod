@@ -16,6 +16,7 @@ import {
   formatUsdt,
 } from '@processing/shared';
 import { api, ApiError } from '../shared/api/client';
+import { averageTimeLabel } from '../shared/lib/workTools';
 import { useWorkspaceStore } from '../shared/store/workspaceStore';
 import { Button, EmptyState, Input, cn } from '../shared/ui/primitives';
 import { ShiftPeriodBadge } from '../widgets/StartShiftModal';
@@ -399,6 +400,11 @@ export function ShiftReportsPage() {
                     <section className="rounded-lg border border-border p-3">
                       <h4 className="font-semibold text-text-primary">Дополнительно</h4>
                       <dl className="mt-2 space-y-1.5 text-text-secondary">
+                        <div className="flex justify-between gap-2" title="От создания или получения до релиза или отправки в передачки">
+                          <dt>Среднее время заявки</dt>
+                          <dd className="text-right tabular-nums">{averageTimeLabel(previewDetail.averageSeconds)}
+                            {!!previewDetail.timedOrders && ' · ' + previewDetail.timedOrders + ' шт.'}</dd>
+                        </div>
                         <div className="flex justify-between gap-2"><dt>Остаток</dt><dd className="text-right tabular-nums">{formatRub(previewDetail.summary.totalRemainingRub)}</dd></div>
                         {previewDetail.summary.underfillRub != null && <>
                           <div className="flex justify-between gap-2"><dt>Недоливы</dt><dd className="tabular-nums">{formatRub(previewDetail.summary.underfillRub)}</dd></div>
