@@ -27,6 +27,7 @@ import {
   ZodValidationPipe,
 } from '../../common/auth-and-validation';
 import { PrismaService } from '../../prisma/prisma.service';
+import { buildOrderQuery } from './order-query';
 import { averageTime, orderTimes } from './order-timing';
 
 const movement = z.object({
@@ -62,6 +63,15 @@ export class WorkToolsController implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setTimeout>;
   private readonly logger = new Logger(WorkToolsController.name);
   constructor(private readonly db: PrismaService) {}
+
+  @Get('query')
+  @Roles(EmployeeRole.ADMIN, EmployeeRole.TEAM_LEAD)
+  async orderQuery(@Query('from') from = moscowDay(), @Query('to') to = moscowDay()) {
+    const window = { gte: range(from).gte, lt: range(to).lt };
+    if (from > to || window.lt.getTime() - window.gte.getTime() > 31 * dayMs)
+      throw new BadRequestException('Выберите от 1 до 31 дня');
+    return buildOrderQuery(this.db, window);
+  }
 
   @Get('movements')
   async movements(@CurrentEmployee() auth: AuthenticatedContext, @Query('day') day = moscowDay()) {

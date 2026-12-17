@@ -1,0 +1,119 @@
+.oq {
+  overflow: auto;
+}
+.oq-tools,
+.oq-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.oq-tools input[type='date'],
+.oq-tools select {
+  width: auto;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.oq-tools select {
+  background: var(--surface);
+  padding: 0 10px;
+  max-width: 180px;
+  border: 1px solid var(--border);
+}
+.oq-summary {
+  gap: 8px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 14px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.oq-summary b {
+  margin-left: 5px;
+  font-size: 14px;
+}
+.oq-summary b:not(.text-accent) {
+  color: var(--text-primary);
+}
+.oq-scroll {
+  min-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  scrollbar-gutter: stable;
+}
+.oq-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-size: 12px;
+  white-space: nowrap;
+  user-select: text;
+}
+.oq-scroll td,
+.oq-scroll th {
+  text-align: left;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.oq-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--elevated);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.oq-scroll th button {
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+}
+.oq-scroll th button:hover {
+  color: var(--accent);
+}
+.oq-scroll td {
+  padding: 5px 10px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oq-scroll td[data-num='true'] {
+  text-align: right;
+}
+.oq-scroll tr:hover td {
+  background: var(--hover);
+}
+.oq-scroll td:first-child,
+.oq-scroll th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.oq-scroll th:first-child {
+  z-index: 3;
+  background: var(--elevated);
+}
+@media (max-width: 640px) {
+  .oq-tools {
+    gap: 5px;
+  }
+  .oq-tools select {
+    flex: 1 0 42%;
+    max-width: 49%;
+  }
+  .oq-summary {
+    gap: 5px 12px;
+  }
+  .oq-tools input[type='date'] {
+    max-width: 45%;
+  }
+  .oq-scroll {
+    min-height: 270px;
+  }
+}

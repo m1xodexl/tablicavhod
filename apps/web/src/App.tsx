@@ -23,6 +23,7 @@ const ShiftReportsPage = lazy(() => import('./pages/ShiftReportsPage').then((m) 
 
 const MovementsPage = lazy(() => import('./pages/WorkToolsPages').then(m=>({default:m.MovementsPage})));
 const TrashPage = lazy(() => import('./pages/WorkToolsPages').then(m=>({default:m.TrashPage})));
+const OrderQueryPage = lazy(() => import('./pages/OrderQueryPage'));
 const DailyPage = lazy(() => import('./pages/WorkToolsPages').then(m=>({default:m.DailyPage})));
 
 function PageLoading() {
@@ -196,6 +197,7 @@ function WorkspaceShell() {
     '/': isEmployee ? 'Моя смена — Таблица заявок' : 'Обзор',
     '/movements': 'Движения',
     '/trash': 'Корзина',
+    '/query': 'Query Вход',
     '/daily': 'Итоги дня',
     '/sheet': 'Таблица заявок',
     '/team-sheet': 'Заявки сотрудников',
@@ -244,6 +246,7 @@ function WorkspaceShell() {
           />
           <Route path="/movements" element={<MovementsPage key={shift?.id ?? 'idle'} shift={shift} />} />
           <Route path="/trash" element={<TrashPage />} />
+          {!isEmployee && <Route path="/query" element={<OrderQueryPage />} />}
           {!isEmployee && <Route path="/daily" element={<DailyPage />} />}
           <Route path="/lost-payments"  element={<LostPaymentsPage />} />
           <Route path="/handovers" element={<HandoversPage shift={shift} />} />

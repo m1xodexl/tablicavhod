@@ -13,6 +13,7 @@ const QUICK_ROUTES = [
   { label: 'Потеряшки', path: '/lost-payments' },
   { label: 'Движения', path: '/movements' },
   { label: 'Корзина', path: '/trash' },
+  { label: 'Query Вход', path: '/query' },
   { label: 'Итоги дня', path: '/daily' },
   { label: 'Финансы', path: '/finance' },
   { label: 'Справочники', path: '/dictionaries' },

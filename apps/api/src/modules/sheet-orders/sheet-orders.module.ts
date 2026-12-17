@@ -19,7 +19,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { EmployeeRole, Prisma, type SheetPayment, SheetPaymentStatus, SheetShiftPeriod, ShiftStatus } from '@prisma/client';
+import { EmployeeRole, Prisma, SheetPaymentStatus, SheetShiftPeriod, ShiftStatus } from '@prisma/client';
 import {
   aggregateVhodAnalytics,
   calculateSheetOrderVhod,
@@ -45,6 +45,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.module';
 import { EmployeesModule, EmployeesService } from '../employees/employees.module';
+import { paymentRecipient, phoneFullName } from './payment-recipient';
 import { WorkToolsController } from './work-tools.controller';
 import { ShiftsModule, ShiftsService } from '../shifts/shifts.module';
 
@@ -209,46 +210,6 @@ const handoverAssignSchema = z.object({
   targetEmployeeId: z.string().uuid('Укажите сотрудника-получателя'),
   comment: z.string().trim().max(500).nullable().optional(),
 });
-
-type Recipient = {
-  phone: string | null;
-  fullName: string | null;
-  bankId: string | null;
-  bankName: string | null;
-};
-type OrderRecipient = Recipient & { phones: Array<Recipient & { id: string; requisite: string | null }> };
-
-// Some older rows have a name only on the order. Never share it with a second recipient.
-function phoneFullName(order: OrderRecipient, phone: OrderRecipient['phones'][number]) {
-  if (phone.fullName) return phone.fullName;
-  return phone.id === order.phones[0]?.id && phone.phone === order.phone && phone.bankId === order.bankId &&
-    phone.bankName === order.bankName ? order.fullName ?? null : null;
-}
-
-function paymentRecipient(p: Pick<SheetPayment,
-  'phoneId' | 'recipientFullName' | 'recipientPhone' | 'clientRequestId' | 'requisite' | 'bankId' | 'bankName'>,
-  order: OrderRecipient,
-) {
-  if (p.phoneId || p.recipientPhone || p.recipientFullName || p.clientRequestId) {
-    return {
-      phoneId: p.phoneId ?? null,
-      recipientPhone: p.recipientPhone ?? null,
-      recipientFullName: p.recipientFullName ?? null,
-    };
-  }
-  // Legacy payments have no snapshot. Only use an unambiguous exact match, without a backfill.
-  const phones = order.phones ?? [];
-  const matches = phones.filter(ph => (ph.phone === p.requisite || (!!ph.requisite && ph.requisite === p.requisite))
-    && (!p.bankId || ph.bankId === p.bankId) && (!p.bankName || ph.bankName === p.bankName));
-  const match = matches.length === 1 ? matches[0] : undefined;
-  const primary = !phones.length && (!p.requisite || p.requisite === order.phone)
-    && (!p.bankId || p.bankId === order.bankId) && (!p.bankName || p.bankName === order.bankName);
-  return {
-    phoneId: null,
-    recipientPhone: match?.phone ?? p.requisite ?? (primary ? order.phone : null) ?? null,
-    recipientFullName: match ? phoneFullName(order, match) : primary ? order.fullName ?? null : null,
-  };
-}
 
 function mapOrder(row: any, empNameMap?: Map<string, string>): SheetOrderDto {
   return {

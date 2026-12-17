@@ -230,6 +230,7 @@ export function Sidebar() {
   navGroups[0]!.items.push({ to: '/movements', label: 'Движения', icon: Wallet },
     { to: '/trash', label: 'Корзина', icon: Trash2 });
   if (employeeRole !== EmployeeRole.EMPLOYEE) {
+    navGroups.find(group=>group.items.some(x=>x.to==='/finance'))?.items.unshift({to:'/query',label:'Query Вход',icon:Table2});
     navGroups.find(group=>group.items.some(x=>x.to==='/finance'))?.items.unshift({to:'/daily',label:'Итоги дня',icon:BarChart3});
   }
 
